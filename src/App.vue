@@ -10,6 +10,7 @@ import { CombatHost } from './combat.js'
 import { initIdentity, getMyPubkey, getIdentity, getReputation, repOf, repOfSync, warmRep, myStandingSync } from './identity.js'
 import { makeObject } from './objects/standard.js'
 import { openStore, loadPosition, PositionSaver } from './save.js'
+import { Inventory, verifyGiftReceipt } from './inventory.js'
 import { passableAt } from './world/collision.js'
 import { PlayerLife, MAX_HP } from './world/life.js'
 import TilePicker from './render/TilePicker.vue'
@@ -171,6 +172,41 @@ function feedText (item) {
   if (ev.kind === 'share') return t.value.live.share
   return ''
 }
+/**
+ * Un regalo mío en un directo: si el recibo es para mí y lo firmó la cuenta del que transmite,
+ * entra en MI inventario (en mi almacén). Ver src/inventory.js.
+ * @param {any} receipt @param {string} agent  el aparato que lo mandó: tiene que ser el que firmó
+ */
+async function receiveGift (receipt, agent) {
+  if (!inventory) return
+  const myProfile = await myProfileId()
+  const r = await verifyGiftReceipt(receipt, { myProfile, signer: agent })
+  if (!r.ok) { console.warn('[gridgame] gift receipt rejected', r.reason); return }
+  if (!(await inventory.add(r.item))) return
+  inventoryItems.value = inventory.items
+  giftNotice.value = t.value.live.received(r.item.count, r.item.name, r.item.streamer)
+  setTimeout(() => { giftNotice.value = '' }, 6000)
+}
+/** @type {Promise<string> | null} */
+let _myProfile = null
+/** La cuenta con la que juego: la que dice mi firma (la cadena de selladores). */
+function myProfileId () {
+  if (!_myProfile) {
+    const id = getIdentity()
+    if (!id) return Promise.reject(Object.assign(new Error('no identity'), { code: 'no-identity' }))
+    _myProfile = id.signData({ probe: 'gridgame-profile' }).then((/** @type {any} */ r) => {
+      if (!r?.profileId) throw Object.assign(new Error('no profile id in my signature'), { code: 'no-profile' })
+      return r.profileId
+    })
+    _myProfile.catch(() => { _myProfile = null })
+  }
+  return _myProfile
+}
+/** @type {Inventory | null} */
+let inventory = null
+/** @type {import('vue').ShallowRef<import('./inventory.js').InventoryItem[]>} */
+const inventoryItems = shallowRef([])
+const giftNotice = ref('')
 /** @param {{ agent: string, streamer: string }} o */
 function linkTikTok (o) { tiktok?.requestLink(o) }
 /** @param {{ agent: string, streamer: string }} o */
@@ -429,6 +465,9 @@ onMounted(async () => {
     userStore.value = us
     saved = await loadPosition(us)
     saver = new PositionSaver(us, { onError: (e) => { console.error('[gridgame] could not save position', e); saveProblem.value = true } })
+    const inv = new Inventory(us)
+    inventoryItems.value = await inv.load()
+    inventory = inv
   } catch (e) {
     console.error('[gridgame] store unavailable: position is not saved', e)
     saveProblem.value = true
@@ -474,7 +513,7 @@ onMounted(async () => {
       net.subscribe(onNetEvent)
       await net.start(myPk, vault)
       host.setPeerLink(net)
-      tiktok = new TikTokLive({ link: net, identity: vault, onChange: (st) => { live.value = st } })
+      tiktok = new TikTokLive({ link: net, identity: vault, onChange: (st) => { live.value = st }, onGift: receiveGift })
       tiktok.start().catch((e) => console.warn('[gridgame] TikTok live not started', e))
       // Asidero para la prueba de punta a punta (`tests/sealed-net.e2e.mjs`): comprobar
       // que por el cable no viaja nada legible exige preguntarle a la red por su token y
@@ -552,6 +591,11 @@ onBeforeUnmount(() => {
     <div class="status">{{ status }}</div>
     <div v-if="unreachableText" class="status warn">{{ unreachableText }}</div>
     <div v-if="saveProblem" class="status warn" data-testid="save-problem">{{ t.status.saveFailed }}</div>
+    <div v-if="giftNotice" class="status gift" data-testid="gift-received">{{ giftNotice }}</div>
+    <div v-if="inventoryItems.length" class="inventory" data-testid="inventory">
+      <div class="inventory-title">{{ t.live.inventory }}</div>
+      <div v-for="it in inventoryItems" :key="it.id" class="inventory-item" :title="t.live.signedBy(it.streamer)">{{ it.count }}× {{ it.name }}</div>
+    </div>
   </div>
   <div v-if="respawnIn > 0" class="respawn" data-testid="respawn">
     <div class="respawn-title">{{ t.life.defeated }}</div>
@@ -641,6 +685,9 @@ dotrino-topbar {
 }
 .status { margin-top: 4px; opacity: 0.7; font-size: 11px; }
 .status.warn { opacity: 1; color: #ffcf6b; }
+.status.gift { opacity: 1; color: #ff9ec1; font-weight: 700; }
+.inventory { position: absolute; right: 8px; bottom: 8px; max-height: 40%; overflow-y: auto; padding: 6px 10px; border-radius: 8px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 13px; pointer-events: auto; }
+.inventory-title { font-weight: 700; margin-bottom: 4px; }
 
 .live {
   position: absolute; top: 12px; left: 12px; width: min(300px, 60vw); max-height: 45vh; overflow: hidden;

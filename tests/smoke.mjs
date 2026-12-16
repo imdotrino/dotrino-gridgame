@@ -436,6 +436,32 @@ console.log('N) Directo de TikTok: solo se cree lo que viene de un agente conoci
   eq('y queda enlazado', [st.linking.phase, st.linking.uniqueId], ['linked', 'ana'])
   tl.handle({ kind: 'peer-offline', pk: 'JUGADOR' })
   eq('si el jugador se va, su directo deja de ofrecerse', st.others, [])
+
+  // Mis regalos en el directo de otro: llegan con recibo y van a onGift; los de un desconocido no.
+  /** @type {any[]} */
+  const gifts = []
+  const tl2 = new TikTokLive({ link: /** @type {any} */ (fakeLink), identity: null, onChange: () => {}, onGift: (r, a) => gifts.push([r, a]) })
+  tl2.handle({ kind: 'live-agent', pk: 'JUGADOR', agent: 'AGENTE-DE-OTRO', streamer: 'su_live' })
+  tl2.handle({ kind: 'tiktok', from: 'AGENTE-DE-OTRO', msg: { type: 'tiktok_live_event', ev: { kind: 'gift' }, receipt: { data: { id: 'r1' } } } })
+  tl2.handle({ kind: 'tiktok', from: 'AGENTE-RARO', msg: { type: 'tiktok_live_event', ev: { kind: 'gift' }, receipt: { data: { id: 'r2' } } } })
+  eq('mi regalo llega con su recibo, y solo de un agente conocido', gifts.map(([r, a]) => [r.data.id, a]), [['r1', 'AGENTE-DE-OTRO']])
+
+  const { Inventory, verifyGiftReceipt, canCraftTogether, INVENTORY_THREAD } = await import('../src/inventory.js')
+  const rec = { data: { v: 1, id: 'r1', to: 'YO', streamer: 'su_live', gift: { name: 'Rose', count: 2, diamonds: 1 }, aud: 'dotrino-live-gift', iat: 1 }, signature: 'x', publickey: 'AG', chain: [] }
+  eq('un recibo para otro perfil no entra', (await verifyGiftReceipt(rec, { myProfile: 'OTRO' })).reason, 'not-for-me')
+  eq('ni uno que firmó otro aparato que el que lo mandó', (await verifyGiftReceipt(rec, { myProfile: 'YO', signer: 'OTRO-AG' })).reason, 'signer-is-not-sender')
+  eq('ni uno sin firma válida', (await verifyGiftReceipt(rec, { myProfile: 'YO', signer: 'AG' })).ok, false)
+  /** @type {Map<string, any[]>} */
+  const threads = new Map()
+  const fakeStore = { listThread: async (/** @type {string} */ t) => threads.get(t) || [], appendMessage: async (/** @type {string} */ t, /** @type {any} */ m) => { threads.set(t, [...(threads.get(t) || []), m]) } }
+  const inv = new Inventory(/** @type {any} */ (fakeStore))
+  const item = { id: 'r1', kind: /** @type {'live_gift'} */ ('live_gift'), name: 'Rose', count: 2, streamer: 'su_live', from: 'CUENTA-A', receipt: /** @type {any} */ (rec), ts: 1 }
+  eq('el regalo entra al inventario', await inv.add(item), true)
+  eq('el mismo recibo dos veces es una sola', await inv.add(item), false)
+  eq('y se guarda en el almacén', (await new Inventory(/** @type {any} */ (fakeStore)).load()).map((i) => i.id), ['r1'])
+  eq('hilo del inventario', INVENTORY_THREAD, 'gridgame.inventory')
+  eq('se craftea con objetos del mismo streamer', canCraftTogether([item, { ...item, id: 'r2' }]), { ok: true, from: 'CUENTA-A' })
+  eq('no mezclando streamers', canCraftTogether([item, { ...item, id: 'r3', from: 'CUENTA-B' }]), { ok: false, reason: 'mixed-streamers' })
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

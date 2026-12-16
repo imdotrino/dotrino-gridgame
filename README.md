@@ -151,6 +151,13 @@ cuenta, gridgame lo encuentra en tu acta (etiqueta `tiktok-live`, `src/net/TikTo
 - **Se lo dices a los jugadores** (`live_agent`, sellado). A cada uno le sale «Enlazar mi
   TikTok»: pide un código al agente, lo escribe en el chat de tu directo y queda enlazado con su
   perfil. «Quitar el enlace» lo deshace, también en el registro.
+- **Los regalos van a la partida de quien los manda, no a la tuya.** Cada jugador se suscribe al
+  agente de tu directo y este le manda solo sus regalos, cada uno con un **recibo firmado por tu
+  cuenta** («el perfil X me mandó 3 Rosas en mi directo»). El recibo entra en su **inventario**,
+  que vive en su almacén (hilo `gridgame.inventory`, `src/inventory.js`), con la firma dentro:
+  cualquiera puede comprobar de dónde salió. No es de Dotrino: cualquier streamer levanta su
+  agente y firma los suyos.
+- **Solo se craftea con objetos del mismo streamer** (`canCraftTogether`): misma cuenta firmante.
 - Todo con el agente va sellado y con la app `gridgame`. Cada petición va firmada por la cuenta
   y dirigida a ese agente (`signedFor`). Lo que dice un agente que no conozco no se cree.
 

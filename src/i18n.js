@@ -78,6 +78,9 @@ export const messages = {
       unlinked: 'Quitaste el enlace con tu TikTok.',
       nothingToUnlink: 'No tenías un TikTok enlazado en este directo.',
       error: 'No se pudo. Inténtalo otra vez.',
+      received: (/** @type {number} */ n, /** @type {string} */ name, /** @type {string} */ s) => `Tu regalo en el directo de @${s} ya está en tu inventario: ${n}× ${name}`,
+      inventory: 'Inventario',
+      signedBy: (/** @type {string} */ s) => `Regalo en el directo de @${s}, firmado por su cuenta`,
     },
     // Tablero de dibujos: sirve para copiar la posición de un dibujo del mapa.
     picker: {
@@ -146,6 +149,9 @@ export const messages = {
       unlinked: 'You removed the link to your TikTok.',
       nothingToUnlink: 'You had no TikTok linked on this live.',
       error: 'That did not work. Try again.',
+      received: (/** @type {number} */ n, /** @type {string} */ name, /** @type {string} */ s) => `Your gift on @${s}'s live is in your inventory: ${n}× ${name}`,
+      inventory: 'Inventory',
+      signedBy: (/** @type {string} */ s) => `Gift on @${s}'s live, signed by their account`,
     },
     picker: {
       tile: 'tile',

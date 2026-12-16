@@ -5,7 +5,9 @@
 //   · el MÍO (un aparato de mi cuenta con la etiqueta `tiktok-live`): me suscribo y veo el chat
 //     y los regalos de mi directo. Y se lo digo a los demás jugadores (`live_agent`).
 //   · el de OTRO jugador (me lo dijo él): puedo enlazar mi cuenta de TikTok con mi perfil.
-//     Pido un código, lo escribo en el chat de su directo, y el agente lo ve.
+//     Pido un código, lo escribo en el chat de su directo, y el agente lo ve. Me suscribo
+//     también a ese agente: me manda SOLO mis regalos, cada uno con su recibo firmado por la
+//     cuenta del que transmite, y entra en MI inventario (`onGift`, src/inventory.js).
 //
 // Lo que llega solo se cree si viene de un agente que conozco. Cada petición va firmada por mi
 // cuenta y dirigida a ESE agente (`signedFor`), para que sepa de qué perfil es.
@@ -31,12 +33,14 @@ const audienceOf = (agent) => 'dotrino-tiktok-live:' + agent
 
 export class TikTokLive {
   /**
-   * @param {{ link: import('./PeerLink.js').PeerLink, identity: any, onChange: (s: LiveState) => void }} o
+   * @param {{ link: import('./PeerLink.js').PeerLink, identity: any, onChange: (s: LiveState) => void,
+   *   onGift?: (receipt: any, agent: string) => void }} o
    */
-  constructor ({ link, identity, onChange }) {
+  constructor ({ link, identity, onChange, onGift }) {
     this.link = link
     this.identity = identity
     this.onChange = onChange
+    this.onGift = onGift || (() => {})
     /** @type {LiveState['mine']} */
     this.mine = null
     /** @type {FeedItem[]} */
@@ -60,10 +64,10 @@ export class TikTokLive {
       // Sin acta no se sabe si hay agente: no es «no hay», pero la partida sigue sin directo.
       console.warn('[gridgame] could not look for a TikTok live agent', e)
     }
+    this._timer = setInterval(() => this._subscribe(), SUBSCRIBE_EVERY_MS)
     if (!agent) return
     this.mine = { agent, streamer: null, connected: false }
     this._subscribe()
-    this._timer = setInterval(() => this._subscribe(), SUBSCRIBE_EVERY_MS)
     this._changed()
   }
 
@@ -74,18 +78,26 @@ export class TikTokLive {
     return signedFor(this.identity, { aud: audienceOf(agent), fields: { op } })
   }
 
+  /** A mi agente y a los de los directos de los demás: cada uno me manda lo que me toca. */
   _subscribe () {
-    const mine = this.mine
-    if (!mine) return
-    this._signed(mine.agent, 'tiktok-live-subscribe')
-      .then((req) => this.link.sendToAgent(mine.agent, { type: 'tiktok_live_subscribe', req }))
-      .catch((e) => console.warn('[gridgame] could not reach my TikTok live agent', e))
+    const agents = new Set([...(this.mine ? [this.mine.agent] : []), ...[...this.others.values()].map((o) => o.agent)])
+    for (const agent of agents) this._subscribeTo(agent)
+  }
+
+  /** @param {string} agent */
+  _subscribeTo (agent) {
+    this._signed(agent, 'tiktok-live-subscribe')
+      .then((req) => this.link.sendToAgent(agent, { type: 'tiktok_live_subscribe', req }))
+      .catch((e) => console.warn('[gridgame] could not reach a TikTok live agent', e))
   }
 
   /** @param {import('../types').NetEvent} e */
   handle (e) {
     if (e.kind === 'live-agent') {
+      if (this.mine && e.agent === this.mine.agent) return
+      const known = [...this.others.values()].some((o) => o.agent === e.agent)
       this.others.set(e.pk, { agent: e.agent, streamer: e.streamer })
+      if (!known) this._subscribeTo(e.agent)
       this._changed()
     } else if (e.kind === 'peer-offline') {
       if (this.others.delete(e.pk)) this._changed()
@@ -98,8 +110,17 @@ export class TikTokLive {
   _fromAgent (from, msg) {
     if (!from) return
     const mine = this.mine && from === this.mine.agent ? this.mine : null
+    const other = mine ? null : [...this.others.values()].find((o) => o.agent === from) || null
     const linking = this.linking && from === this.linking.agent ? this.linking : null
+    if (!mine && !other && !linking) return
+
+    // Un regalo MÍO en el directo de otro (el agente solo me manda los míos), con su recibo.
+    if (other && msg.type === 'tiktok_live_event' && msg.ev?.kind === 'gift' && msg.receipt) {
+      this.onGift(msg.receipt, from)
+      return
+    }
     if (!mine && !linking) return
+    if (mine && msg.type === 'tiktok_live_event' && msg.receipt) this.onGift(msg.receipt, from)
 
     if (mine && msg.type === 'tiktok_live_status') {
       mine.streamer = typeof msg.streamer === 'string' ? msg.streamer : mine.streamer
