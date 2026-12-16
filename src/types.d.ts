@@ -119,6 +119,7 @@ export type WireMessage =
   | { type: 'player_hit', enemyId: string, ts: number }
   | { type: 'hit', enemyId: string, amount: number, ts: number }
   | { type: 'enemy_died', id: string, loot_template: string[], pos: Pos, ts: number }
+  | { type: 'live_agent', agent: string, streamer: string, ts: number }
 
 /** Lo que PeerLink cuenta a quien se suscribe. */
 export type NetEvent =
@@ -131,6 +132,8 @@ export type NetEvent =
   | { kind: 'player_hit', by: string, enemyId: string, dmg: number }
   | { kind: 'hit', enemyId: string, by: string | undefined, amount: number }
   | { kind: 'enemy_died', id: string, loot_template: string[], pos: Pos }
+  | { kind: 'live-agent', pk: string, agent: string, streamer: string }
+  | { kind: 'tiktok', from: string | null, msg: { type: string, [k: string]: unknown } }
 
 // ---- DSL (dsl/parser.js → dsl/interpreter.js) ----
 

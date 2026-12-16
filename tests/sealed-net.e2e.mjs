@@ -148,12 +148,16 @@ const saludos = frames.uno.out.map((t) => { try { return JSON.parse(t) } catch (
   .map((f) => JSON.parse(f.message))
 // Desde proxy-client 0.45 el saludo lleva también `speaks`: lo que entiende ESA VERSIÓN del
 // cliente, igual para todos los que la usan. Se admite solo si es eso: una lista de cadenas.
+// Y desde las versiones que enrutan por app, `app`: de qué app es esa conexión (o null). Es lo
+// mismo que el proxio ya sabe de ella; se admite solo si es eso.
 const saludoLimpio = saludos.length > 0 && saludos.every((s) => {
-  const keys = Object.keys(s).sort().join(',')
+  const { app, ...rest } = s
+  if ('app' in s && !(app === null || (typeof app === 'string' && /^[a-z0-9-]{1,32}$/.test(app)))) return false
+  const keys = Object.keys(rest).sort().join(',')
   if (keys === 'publickey,t') return true
   return keys === 'publickey,speaks,t' && Array.isArray(s.speaks) && s.speaks.every((x) => typeof x === 'string')
 })
-check('el saludo va en claro y SOLO lleva la llave pública (y lo que entiende la versión)', saludoLimpio, `${saludos.length} saludos`)
+check('el saludo va en claro y SOLO lleva la llave pública (y lo que entiende la versión)', saludoLimpio, `${saludos.length} saludos: ${[...new Set(saludos.map((s) => Object.keys(s).sort().join(',')))].join(' | ')}`)
 
 // ---------- 4. el fallo se distingue, y nunca cae a claro ----------
 const sinIdentidad = await A.page.evaluate(async () => {

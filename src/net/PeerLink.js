@@ -107,6 +107,10 @@ export class PeerLink {
     this._listeners = new Set()
     /** @type {ReturnType<typeof setInterval> | null} */
     this._discoveryTimer = null
+    // Mi directo de TikTok, si lo tengo: se lo digo a cada jugador para que pueda enlazar su
+    // cuenta de TikTok con su perfil (src/net/TikTokLive.js).
+    /** @type {{ agent: string, streamer: string } | null} */
+    this.liveAgent = null
 
     this.client.on('connect', () => this._emit({ kind: 'connected' }))
     this.client.on('disconnect', () => this._emit({ kind: 'disconnected' }))
@@ -358,13 +362,34 @@ export class PeerLink {
       })
   }
 
+  // ---------- directo de TikTok ----------
+
+  /**
+   * Mi directo: se lo digo a todos los jugadores que veo, y a cada uno que llegue.
+   * @param {{ agent: string, streamer: string } | null} info
+   */
+  setLiveAgent (info) {
+    const same = info && this.liveAgent && info.agent === this.liveAgent.agent && info.streamer === this.liveAgent.streamer
+    this.liveAgent = info
+    if (!info || same) return
+    for (const [pk, p] of this.peers) if (p.token) this._sendSealed(pk, p.token, { type: 'live_agent', ...info, ts: Date.now() })
+  }
+
+  /**
+   * Un mensaje sellado al agente de un directo, por su llave y a su conexión de gridgame.
+   * @param {string} agent @param {object} payload
+   */
+  sendToAgent (agent, payload) {
+    return this.client.sendSealed([agent], payload, { app: 'gridgame' })
+  }
+
   // ---------- incoming ----------
 
   /**
    * Lo que llega es de otra punta: cada caso comprueba lo que usa.
    * @param {string} fromToken
    * @param {WireMessage | null} payload
-   * @param {{ sealed?: boolean } | undefined} meta
+   * @param {{ sealed?: boolean, fromPubkey?: string } | undefined} meta
    */
   _onMessage (fromToken, payload, meta) {
     // El pilar es el único que abre el sobre (§4.1: dos capas abriéndolo se pisan). Aquí
@@ -375,6 +400,12 @@ export class PeerLink {
       return
     }
     const pk = this.tokenToPubkey.get(fromToken)
+    // Lo del agente del directo de TikTok no es de la partida: lo atiende TikTokLive, que
+    // solo cree lo que viene de un agente que conoce.
+    if (typeof payload?.type === 'string' && payload.type.startsWith('tiktok_')) {
+      this._emit({ kind: 'tiktok', from: meta?.fromPubkey || pk || null, msg: /** @type {any} */ (payload) })
+      return
+    }
     const gate = this.gating.accept(pk || fromToken, this.repOfSync)
     if (!gate.ok) {
       this._emit({ kind: 'gated', from: pk || fromToken, reason: gate.reason })
@@ -431,6 +462,10 @@ export class PeerLink {
       case 'enemy_died':
         this._emit({ kind: 'enemy_died', id: msg.id, loot_template: msg.loot_template, pos: msg.pos })
         break
+      case 'live_agent':
+        if (!pk || typeof msg.agent !== 'string' || typeof msg.streamer !== 'string' || !/^[A-Za-z0-9._]{2,24}$/.test(msg.streamer)) break
+        this._emit({ kind: 'live-agent', pk, agent: msg.agent, streamer: msg.streamer })
+        break
     }
   }
 
@@ -451,6 +486,7 @@ export class PeerLink {
     this.peers.set(pubkey, p)
     this.store.markCreatorOnline(pubkey)
     this._emit({ kind: 'peer-online', pk: pubkey })
+    if (this.liveAgent) this._sendSealed(pubkey, token, { type: 'live_agent', ...this.liveAgent, ts: Date.now() })
   }
 
   /** @param {string} token */

@@ -12,12 +12,13 @@
     "test:e2e": "node tests/sealed-net.e2e.mjs"
   },
   "dependencies": {
-    "@dotrino/identity": "0.143.1",
+    "@dotrino/identity": "0.146.3",
     "@dotrino/nav": "0.3.0",
     "@dotrino/profile": "0.21.1",
-    "@dotrino/proxy-client": "0.54.0",
-    "@dotrino/reputation": "0.12.4",
-    "@dotrino/store": "0.14.1",
+    "@dotrino/proxy-client": "0.77.0",
+    "@dotrino/remote-agent": "0.65.1",
+    "@dotrino/reputation": "0.13.0",
+    "@dotrino/store": "0.15.2",
     "@dotrino/theme": "0.1.0",
     "@dotrino/topbar": "0.17.3",
     "pinia": "^3.0.4",

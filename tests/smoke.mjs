@@ -410,5 +410,33 @@ const mig = {
 eq('migra la posición vieja', await loadPosition(mig), { x: 7, y: -3 })
 eq('y borra el hilo viejo (sale también de la bóveda)', Object.keys(threads), [])
 
+console.log('N) Directo de TikTok: solo se cree lo que viene de un agente conocido')
+{
+  const { TikTokLive } = await import('../src/net/TikTokLive.js')
+  const sentAgent = []
+  let liveAgent = null
+  const fakeLink = { sendToAgent: async (a, p) => { sentAgent.push([a, p.type]) }, setLiveAgent: (i) => { liveAgent = i } }
+  let st = null
+  const tl = new TikTokLive({ link: /** @type {any} */ (fakeLink), identity: null, onChange: (s) => { st = s } })
+  tl.mine = { agent: 'AGENTE-MIO', streamer: null, connected: false }
+  tl.handle({ kind: 'tiktok', from: 'AGENTE-MIO', msg: { type: 'tiktok_live_status', streamer: 'mi_live', connected: true } })
+  eq('mi agente dice el directo y se anuncia a los jugadores', liveAgent, { agent: 'AGENTE-MIO', streamer: 'mi_live' })
+  tl.handle({ kind: 'tiktok', from: 'AGENTE-MIO', msg: { type: 'tiktok_live_event', ev: { kind: 'chat', user: { userId: '1', uniqueId: 'ana', nickname: 'Ana' }, text: 'hola' }, profile: 'P' } })
+  tl.handle({ kind: 'tiktok', from: 'AGENTE-MIO', msg: { type: 'tiktok_live_event', ev: { kind: 'like', user: { userId: '1', uniqueId: 'ana', nickname: 'Ana' }, likes: 3 }, profile: null } })
+  tl.handle({ kind: 'tiktok', from: 'OTRO', msg: { type: 'tiktok_live_event', ev: { kind: 'chat', user: { userId: '2', uniqueId: 'x', nickname: 'X' }, text: 'falso' }, profile: null } })
+  eq('el chat entra con su enlace; los likes y lo de un extraño no', st.feed.map((f) => [f.ev.text, f.linked]), [['hola', true]])
+  tl.handle({ kind: 'live-agent', pk: 'JUGADOR', agent: 'AGENTE-DE-OTRO', streamer: 'su_live' })
+  eq('el directo de otro jugador se puede enlazar', st.others, [{ agent: 'AGENTE-DE-OTRO', streamer: 'su_live' }])
+  tl.linking = { agent: 'AGENTE-DE-OTRO', streamer: 'su_live', phase: 'asking' }
+  tl.handle({ kind: 'tiktok', from: 'AGENTE-MIO', msg: { type: 'tiktok_link_code', code: 'DT-FALSO1' } })
+  eq('un código que no viene de su agente no se cree', tl.linking.phase, 'asking')
+  tl.handle({ kind: 'tiktok', from: 'AGENTE-DE-OTRO', msg: { type: 'tiktok_link_code', code: 'DT-7K2QXM' } })
+  eq('el código de su agente sí', [st.linking.phase, st.linking.code], ['code', 'DT-7K2QXM'])
+  tl.handle({ kind: 'tiktok', from: 'AGENTE-DE-OTRO', msg: { type: 'tiktok_linked', uniqueId: 'ana' } })
+  eq('y queda enlazado', [st.linking.phase, st.linking.uniqueId], ['linked', 'ana'])
+  tl.handle({ kind: 'peer-offline', pk: 'JUGADOR' })
+  eq('si el jugador se va, su directo deja de ofrecerse', st.others, [])
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

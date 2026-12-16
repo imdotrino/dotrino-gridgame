@@ -8,9 +8,7 @@
 //
 // Sin repliegue: si el almacén no abre, la posición NO se guarda y la app lo dice.
 
-import { Store } from '@dotrino/store'
-// @ts-expect-error -- @dotrino/store (≤ 0.14.2) exporta LOCAL_PREFIX desde src/index.js pero su index.d.ts no lo declara.
-import { LOCAL_PREFIX } from '@dotrino/store'
+import { Store, LOCAL_PREFIX } from '@dotrino/store'
 
 export const POS_THREAD = `${LOCAL_PREFIX}gridgame.position`
 // Ya no sale a la bóveda, pero sigue siendo IndexedDB: un guardado por segundo al andar

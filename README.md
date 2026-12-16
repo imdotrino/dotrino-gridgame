@@ -141,6 +141,19 @@ Sin saber dónde está, cuenta como que sí. Sin vínculo sale de mi host: no se
 estar cerca; al volver a entrar se le manda todo lo mío de una vez. Así también le llega todo
 a quien se conecta tarde.
 
+## Tu directo de TikTok
+
+Con el agente [`dotrino-tiktok-live`](../dotrino-tiktok-live) corriendo en un aparato de tu
+cuenta, gridgame lo encuentra en tu acta (etiqueta `tiktok-live`, `src/net/TikTokLive.js`):
+
+- **Tú ves el chat y los regalos** de tu directo en un panel. Quien tiene su TikTok enlazado sale
+  marcado.
+- **Se lo dices a los jugadores** (`live_agent`, sellado). A cada uno le sale «Enlazar mi
+  TikTok»: pide un código al agente, lo escribe en el chat de tu directo y queda enlazado con su
+  perfil. «Quitar el enlace» lo deshace, también en el registro.
+- Todo con el agente va sellado y con la app `gridgame`. Cada petición va firmada por la cuenta
+  y dirigida a ese agente (`signedFor`). Lo que dice un agente que no conozco no se cree.
+
 ## Volver a donde estabas
 
 La posición vive en el almacén del perfil (`@dotrino/store`), pero en el hilo

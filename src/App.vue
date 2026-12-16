@@ -5,6 +5,7 @@ import { WorldView, MAX_FPS } from './render/WorldView.js'
 import { ProceduralGround } from './world/ProceduralGround.js'
 import { LocalStore } from './world/LocalStore.js'
 import { PeerLink } from './net/PeerLink.js'
+import { TikTokLive } from './net/TikTokLive.js'
 import { CombatHost } from './combat.js'
 import { initIdentity, getMyPubkey, getIdentity, getReputation, repOf, repOfSync, warmRep, myStandingSync } from './identity.js'
 import { makeObject } from './objects/standard.js'
@@ -137,6 +138,7 @@ const unreachableText = computed(() => {
 })
 /** @param {NetEvent} e */
 function onNetEvent (e) {
+  tiktok?.handle(e)
   if (e.kind === 'peer-unreachable') {
     unreachable.value = [...unreachable.value.filter((u) => u.pk !== e.pk), { pk: e.pk, code: e.code }]
   } else if (e.kind === 'peer-reachable' || e.kind === 'peer-offline') {
@@ -156,6 +158,23 @@ let view = null
 let store = null
 /** @type {PeerLink | null} */
 let link = null
+// El directo de TikTok: el mío (chat y regalos) o el de otro jugador (enlazar mi TikTok).
+/** @type {TikTokLive | null} */
+let tiktok = null
+const live = shallowRef(/** @type {import('./net/TikTokLive.js').LiveState} */ ({ mine: null, feed: [], others: [], linking: null }))
+/** @param {import('./net/TikTokLive.js').FeedItem} item */
+function feedText (item) {
+  const ev = item.ev
+  if (ev.kind === 'chat') return ev.text || ''
+  if (ev.kind === 'gift' && ev.gift) return t.value.live.sent(ev.gift.count, ev.gift.name)
+  if (ev.kind === 'follow') return t.value.live.follow
+  if (ev.kind === 'share') return t.value.live.share
+  return ''
+}
+/** @param {{ agent: string, streamer: string }} o */
+function linkTikTok (o) { tiktok?.requestLink(o) }
+/** @param {{ agent: string, streamer: string }} o */
+function unlinkTikTok (o) { tiktok?.unlink(o) }
 /** @type {CombatHost | null} */
 let combat = null
 /** @type {string | null} */
@@ -455,6 +474,8 @@ onMounted(async () => {
       net.subscribe(onNetEvent)
       await net.start(myPk, vault)
       host.setPeerLink(net)
+      tiktok = new TikTokLive({ link: net, identity: vault, onChange: (st) => { live.value = st } })
+      tiktok.start().catch((e) => console.warn('[gridgame] TikTok live not started', e))
       // Asidero para la prueba de punta a punta (`tests/sealed-net.e2e.mjs`): comprobar
       // que por el cable no viaja nada legible exige preguntarle a la red por su token y
       // provocar los fallos a propósito. No expone nada que no esté ya en la página.
@@ -538,6 +559,31 @@ onBeforeUnmount(() => {
     <div class="respawn-sub">{{ t.life.respawnIn }}</div>
   </div>
   <div v-else-if="protectedFor > 0" class="shield" data-testid="protected">🛡 {{ t.life.protected(protectedFor) }}</div>
+  <div v-if="live.mine" class="live" data-testid="live-feed">
+    <div class="live-title">
+      {{ live.mine.streamer ? t.live.title(live.mine.streamer) : t.live.waiting }}
+      <span :class="['live-dot', { on: live.mine.connected }]"></span>
+      <span class="live-state">{{ live.mine.connected ? t.live.onAir : t.live.offAir }}</span>
+    </div>
+    <div v-for="item in live.feed" :key="item.id" :class="['live-item', item.ev.kind]">
+      <b>{{ item.ev.user.nickname || item.ev.user.uniqueId }}</b>
+      <span v-if="item.linked" class="live-badge">{{ t.live.linkedBadge }}</span>
+      {{ feedText(item) }}
+    </div>
+  </div>
+  <div v-for="o in live.others" :key="o.agent" class="live-link" data-testid="live-link">
+    <template v-if="live.linking && live.linking.agent === o.agent && live.linking.phase === 'code'">
+      <div>{{ t.live.codeHint(o.streamer) }}</div>
+      <div class="live-code" data-testid="live-code">{{ live.linking.code }}</div>
+    </template>
+    <div v-else-if="live.linking && live.linking.agent === o.agent && live.linking.phase === 'linked'">{{ t.live.linked(live.linking.uniqueId || '') }}</div>
+    <div v-else-if="live.linking && live.linking.agent === o.agent && live.linking.phase === 'unlinked'">{{ live.linking.removed ? t.live.unlinked : t.live.nothingToUnlink }}</div>
+    <div v-else-if="live.linking && live.linking.agent === o.agent && live.linking.phase === 'error'" class="warn">{{ t.live.error }}</div>
+    <div class="live-actions">
+      <button :disabled="live.linking?.agent === o.agent && (live.linking.phase === 'asking' || live.linking.phase === 'unlinking')" @click="linkTikTok(o)">{{ t.live.linkBtn(o.streamer) }}</button>
+      <button class="secondary" :disabled="live.linking?.agent === o.agent && (live.linking.phase === 'asking' || live.linking.phase === 'unlinking')" @click="unlinkTikTok(o)">{{ t.live.unlink }}</button>
+    </div>
+  </div>
   <div v-if="peers.length" class="roster">
     <div class="roster-title">{{ t.roster.title }}</div>
     <button v-for="pk in peers" :key="pk" class="roster-item" @click="openPeer(pk)" :title="t.roster.open">
@@ -596,6 +642,35 @@ dotrino-topbar {
 .status { margin-top: 4px; opacity: 0.7; font-size: 11px; }
 .status.warn { opacity: 1; color: #ffcf6b; }
 
+.live {
+  position: absolute; top: 12px; left: 12px; width: min(300px, 60vw); max-height: 45vh; overflow: hidden;
+  background: rgba(0,0,0,0.6); border-radius: 8px; padding: 8px; font-size: 12px;
+  display: flex; flex-direction: column; gap: 3px;
+}
+.live-title { font-size: 11px; font-weight: 700; display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: #888; }
+.live-dot.on { background: #4ade80; }
+.live-state { font-weight: 400; opacity: .7; }
+.live-item { line-height: 1.3; overflow-wrap: anywhere; }
+.live-item.gift { color: #ffcf6b; }
+.live-badge {
+  font-size: 9px; padding: 0 5px; border-radius: 999px; margin: 0 2px;
+  background: var(--dt-primary, #00658c); color: #fff;
+}
+.live-link {
+  position: absolute; bottom: 70px; left: 12px; max-width: min(320px, 80vw);
+  background: rgba(0,0,0,0.7); border-radius: 8px; padding: 10px; font-size: 12px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.live-link .warn { color: #ffcf6b; }
+.live-code { font-family: ui-monospace, monospace; font-size: 22px; font-weight: 800; letter-spacing: .08em; user-select: all; }
+.live-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.live-actions button {
+  border: 0; border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 12px;
+  background: var(--dt-primary, #00658c); color: #fff;
+}
+.live-actions button.secondary { background: rgba(255,255,255,0.12); }
+.live-actions button:disabled { opacity: .5; cursor: default; }
 .roster {
   position: absolute; top: 12px; right: 12px;
   background: rgba(0,0,0,0.6); border-radius: 8px; padding: 8px;

@@ -61,6 +61,24 @@ export const messages = {
       title: 'Jugadores',
       open: 'Ver su perfil',
     },
+    // El directo de TikTok: el tuyo (chat y regalos) o el de otro jugador (enlazar tu TikTok).
+    live: {
+      title: (/** @type {string} */ s) => `Directo de @${s}`,
+      waiting: 'Tu directo de TikTok',
+      onAir: 'en el aire',
+      offAir: 'no está en el aire',
+      sent: (/** @type {number} */ n, /** @type {string} */ name) => `envió ${n}× ${name}`,
+      follow: 'te sigue',
+      share: 'compartió el directo',
+      linkedBadge: 'Dotrino',
+      linkBtn: (/** @type {string} */ s) => `Enlazar mi TikTok (directo de @${s})`,
+      unlink: 'Quitar el enlace',
+      codeHint: (/** @type {string} */ s) => `Escribe este código en el chat del directo de @${s}. Vale 5 minutos.`,
+      linked: (/** @type {string} */ u) => `Tu TikTok @${u} quedó enlazado con tu perfil.`,
+      unlinked: 'Quitaste el enlace con tu TikTok.',
+      nothingToUnlink: 'No tenías un TikTok enlazado en este directo.',
+      error: 'No se pudo. Inténtalo otra vez.',
+    },
     // Tablero de dibujos: sirve para copiar la posición de un dibujo del mapa.
     picker: {
       tile: 'dibujo',
@@ -111,6 +129,23 @@ export const messages = {
     roster: {
       title: 'Players',
       open: 'View their profile',
+    },
+    live: {
+      title: (/** @type {string} */ s) => `@${s} live`,
+      waiting: 'Your TikTok live',
+      onAir: 'on air',
+      offAir: 'not on air',
+      sent: (/** @type {number} */ n, /** @type {string} */ name) => `sent ${n}× ${name}`,
+      follow: 'follows you',
+      share: 'shared the live',
+      linkedBadge: 'Dotrino',
+      linkBtn: (/** @type {string} */ s) => `Link my TikTok (@${s} live)`,
+      unlink: 'Remove the link',
+      codeHint: (/** @type {string} */ s) => `Type this code in the chat of @${s}'s live. It lasts 5 minutes.`,
+      linked: (/** @type {string} */ u) => `Your TikTok @${u} is now linked to your profile.`,
+      unlinked: 'You removed the link to your TikTok.',
+      nothingToUnlink: 'You had no TikTok linked on this live.',
+      error: 'That did not work. Try again.',
     },
     picker: {
       tile: 'tile',
