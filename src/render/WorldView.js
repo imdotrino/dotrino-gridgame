@@ -326,6 +326,22 @@ export class WorldView {
   }
 
   /**
+   * Un círculo que late; apagado mientras no tiene pareja.
+   * @param {number} px @param {number} py @param {number} ts @param {boolean} linked
+   */
+  _drawTeleporter (px, py, ts, linked) {
+    const ctx = this.ctx
+    const pulse = linked ? 0.5 + 0.5 * Math.sin(performance.now() / 250) : 0
+    ctx.fillStyle = linked ? `rgba(150, 90, 255, ${0.55 + 0.35 * pulse})` : 'rgba(120, 120, 140, 0.6)'
+    ctx.beginPath()
+    ctx.ellipse(px + ts / 2, py + ts / 2, ts * 0.38, ts * 0.26, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.strokeStyle = linked ? '#e6d8ff' : '#999'
+    ctx.lineWidth = Math.max(1, ts / 16)
+    ctx.stroke()
+  }
+
+  /**
    * @param {ResolvedTile} r
    * @param {number} px
    * @param {number} py
@@ -343,7 +359,8 @@ export class WorldView {
     if (r.prop.winner) {
       const pw = r.prop.winner
       const kind = pw.payload?.kind || 'prop_chest'
-      if (!this.sheet.draw(ctx, kind, px, py, ts)) {
+      if (kind === 'teleporter') this._drawTeleporter(px, py, ts, !!pw.payload?.to)
+      else if (!this.sheet.draw(ctx, kind, px, py, ts)) {
         ctx.fillStyle = '#5a3a1a'
         ctx.fillRect(px + ts * 0.15, py + ts * 0.15, ts * 0.7, ts * 0.7)
       }

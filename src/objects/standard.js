@@ -28,6 +28,12 @@ const TEMPLATES = {
     payload: { kind: 'rock', solid: true },
     dsl: null
   },
+  // Lo que se craftea con regalos para el mapa (src/craft.js): `kind` y `solid` los pone la receta.
+  crafted_prop: {
+    type: 'prop',
+    payload: { kind: 'rock_pile_gray', solid: true },
+    dsl: null
+  },
   chest: {
     type: 'prop',
     payload: { kind: 'chest', solid: true, opened: false },

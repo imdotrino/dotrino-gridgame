@@ -157,7 +157,14 @@ cuenta, gridgame lo encuentra en tu acta (etiqueta `tiktok-live`, `src/net/TikTo
   que vive en su almacén (hilo `gridgame.inventory`, `src/inventory.js`), con la firma dentro:
   cualquiera puede comprobar de dónde salió. No es de Dotrino: cualquier streamer levanta su
   agente y firma los suyos.
-- **Solo se craftea con objetos del mismo streamer** (`canCraftTogether`): misma cuenta firmante.
+- **Craftear con regalos** (`src/craft.js`). El material es lo que vale el regalo (diamantes ×
+  cantidad; una Rosa = 1) y **solo se junta material del mismo streamer**. Con él se hace:
+  - **para el mapa**: muro (1), flores (1), hongo (1), arbusto (2), árbol (5) y
+    **teletransportador** (10): dos tuyos se enlazan solos, y quien pise uno sale por el otro;
+  - **monstruos**: esbirro (5), líder (20), jefe (100), tranquilos hasta que les pegan;
+  - **armas**: espada (10), fina (50), legendaria (200); pegas con la mejor (`power.js`).
+  Lo crafteado lleva `gift` (cuenta firmante, directo y recibos de los que salió). El inventario
+  es un libro que solo crece (regalos, gastos, armas).
 - Todo con el agente va sellado y con la app `gridgame`. Cada petición va firmada por la cuenta
   y dirigida a ese agente (`signedFor`). Lo que dice un agente que no conozco no se cree.
 

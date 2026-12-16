@@ -447,6 +447,7 @@ console.log('N) Directo de TikTok: solo se cree lo que viene de un agente conoci
   eq('mi regalo llega con su recibo, y solo de un agente conocido', gifts.map(([r, a]) => [r.data.id, a]), [['r1', 'AGENTE-DE-OTRO']])
 
   const { Inventory, verifyGiftReceipt, canCraftTogether, INVENTORY_THREAD } = await import('../src/inventory.js')
+  const { planPayment, valueOf, teleportTarget, recipeOf } = await import('../src/craft.js')
   const rec = { data: { v: 1, id: 'r1', to: 'YO', streamer: 'su_live', gift: { name: 'Rose', count: 2, diamonds: 1 }, aud: 'dotrino-live-gift', iat: 1 }, signature: 'x', publickey: 'AG', chain: [] }
   eq('un recibo para otro perfil no entra', (await verifyGiftReceipt(rec, { myProfile: 'OTRO' })).reason, 'not-for-me')
   eq('ni uno que firmó otro aparato que el que lo mandó', (await verifyGiftReceipt(rec, { myProfile: 'YO', signer: 'OTRO-AG' })).reason, 'signer-is-not-sender')
@@ -462,6 +463,28 @@ console.log('N) Directo de TikTok: solo se cree lo que viene de un agente conoci
   eq('hilo del inventario', INVENTORY_THREAD, 'gridgame.inventory')
   eq('se craftea con objetos del mismo streamer', canCraftTogether([item, { ...item, id: 'r2' }]), { ok: true, from: 'CUENTA-A' })
   eq('no mezclando streamers', canCraftTogether([item, { ...item, id: 'r3', from: 'CUENTA-B' }]), { ok: false, reason: 'mixed-streamers' })
+
+  // Crafteo: material = diamantes × cantidad; se paga con UN streamer, de lo más viejo a lo nuevo.
+  eq('una Rosa vale 1; 3 de 5 diamantes valen 15', [valueOf({ count: 1, diamonds: 1 }), valueOf({ count: 3, diamonds: 5 })], [1, 15])
+  const mats = [{ id: 'a', from: 'A', ts: 1, value: 3, spent: 0 }, { id: 'b', from: 'B', ts: 0, value: 50, spent: 0 }, { id: 'c', from: 'A', ts: 2, value: 10, spent: 2 }]
+  eq('se paga solo con el material de ese streamer', planPayment(mats, 'A', 9), { ok: true, take: [{ id: 'a', amount: 3 }, { id: 'c', amount: 6 }] })
+  eq('y si no alcanza, no', planPayment(mats, 'A', 12), { ok: false, reason: 'not-enough' })
+  const inv2 = new Inventory(/** @type {any} */ ({ listThread: async () => [], appendMessage: async (/** @type {string} */ t, /** @type {any} */ m) => { threads.set('inv2', [...(threads.get('inv2') || []), m]) } }))
+  await inv2.add({ ...item, id: 'g1', count: 12, diamonds: 1, from: 'A', streamer: 'a_live' })
+  await inv2.add({ ...item, id: 'g2', count: 1, diamonds: 100, from: 'B', streamer: 'b_live' })
+  eq('el saldo va por streamer', inv2.balances().map((b) => [b.streamer, b.left]), [['a_live', 12], ['b_live', 100]])
+  const sw = await inv2.craft('sword', 'A')
+  eq('una espada con 10 de a_live lleva su marca', sw.ok && [sw.gift.from, sw.gift.receipts, sw.weapon?.power_cap], ['A', ['g1'], 0.3])
+  eq('y gasta ese material', inv2.balances().map((b) => b.left), [2, 100])
+  eq('un jefe (100) no sale de a_live', (await inv2.craft('boss', 'A')).ok, false)
+  eq('pero sí de b_live', (await inv2.craft('boss', 'B')).ok, true)
+  eq('la mejor arma', inv2.bestWeapon()?.recipe, 'sword')
+  const reload = new Inventory(/** @type {any} */ ({ listThread: async () => threads.get('inv2') || [], appendMessage: async () => {} }))
+  await reload.load()
+  eq('al volver a abrir, el libro da lo mismo', [reload.balances().map((b) => b.left), reload.weapons.length], [[2, 0], 1])
+  eq('teletransportador con pareja lleva a su sitio', teleportTarget([{ type: 'prop', payload: { kind: 'teleporter', to: { x: 4, y: -2 } } }]), { x: 4, y: -2 })
+  eq('suelto no lleva a ningún lado', teleportTarget([{ type: 'prop', payload: { kind: 'teleporter', to: null } }]), null)
+  eq('las recetas existen', ['wall', 'teleporter', 'boss', 'legend_sword'].every((id) => recipeOf(id)), true)
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

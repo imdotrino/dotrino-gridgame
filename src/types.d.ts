@@ -37,6 +37,10 @@ export interface Payload {
   solid?: boolean
   opened?: boolean
   procedural?: boolean
+  // Teletransportador (src/craft.js): a dónde lleva
+  to?: Pos | null
+  // Lo crafteado con regalos de un directo: de qué cuenta y de qué recibos salió
+  gift?: { from: string, streamer: string, receipts: string[] }
   heal?: number
   power_cap?: number
   friendly?: boolean

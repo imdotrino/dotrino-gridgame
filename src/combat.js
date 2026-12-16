@@ -15,7 +15,7 @@ import { makeObject } from './objects/standard.js'
 const HEARTBEAT_MS = 3000
 import {
   THREAT_RADIUS, DESPAWN_RADIUS, STEP_MS, ATTACK_MS, STRUCTURE_HP, PROVOKE_RADIUS, WANDER_MS, packGone, inMemoryZone,
-  chebyshev, structuresNear, threatFor, spawnSpot, makePack, farFromAll, chooseTarget, mustReturn, stepToward, wanderStep
+  ROLES, chebyshev, structuresNear, threatFor, spawnSpot, makePack, farFromAll, chooseTarget, mustReturn, stepToward, wanderStep
 } from './world/threat.js'
 
 /**
@@ -206,6 +206,31 @@ export class CombatHost {
       out.push(obj)
     }
     return out
+  }
+
+  /**
+   * Un monstruo crafteado con regalos (src/craft.js): lo hosteo yo como a los demás, en
+   * `pos`, tranquilo hasta que le pegan, con la fuerza de mi reputación y la marca del regalo.
+   * @param {import('./types').MonsterRole} role
+   * @param {Pos} pos
+   * @param {number} rep
+   * @param {import('./craft.js').GiftMark} gift
+   * @returns {PlacedObject}
+   */
+  spawnCrafted (role, pos, rep, gift) {
+    const threat = threatFor({ hosted: 0, rep })
+    const R = ROLES[role]
+    const obj = makeObject('slime', { creator: this.myPubkey, ts: Date.now(), pos: { ...pos } })
+    obj.payload = {
+      ...obj.payload,
+      hp: Math.max(1, Math.round(threat.hp * R.hp)), max_hp: Math.max(1, Math.round(threat.hp * R.hp)),
+      dmg: Math.max(1, Math.round(threat.dmg * R.dmg)),
+      role, aggro: 0, scale: R.scale,
+      pack: `${this.myPubkey.slice(-6)}:gift:${Date.now().toString(36)}:${this.packSeq++}`,
+      home: { ...pos }, provoked: false, gift
+    }
+    this._publish(obj)
+    return obj
   }
 
   // Los objetos del almacén NO se mutan: está indexado por casilla, y cambiar `pos` en

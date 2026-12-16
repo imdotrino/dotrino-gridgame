@@ -11,6 +11,8 @@ import { initIdentity, getMyPubkey, getIdentity, getReputation, repOf, repOfSync
 import { makeObject } from './objects/standard.js'
 import { openStore, loadPosition, PositionSaver } from './save.js'
 import { Inventory, verifyGiftReceipt } from './inventory.js'
+import { RECIPES, recipeOf, teleportTarget } from './craft.js'
+import { powerFor } from './world/power.js'
 import { passableAt } from './world/collision.js'
 import { PlayerLife, MAX_HP } from './world/life.js'
 import TilePicker from './render/TilePicker.vue'
@@ -183,7 +185,7 @@ async function receiveGift (receipt, agent) {
   const r = await verifyGiftReceipt(receipt, { myProfile, signer: agent })
   if (!r.ok) { console.warn('[gridgame] gift receipt rejected', r.reason); return }
   if (!(await inventory.add(r.item))) return
-  inventoryItems.value = inventory.items
+  refreshInventory()
   giftNotice.value = t.value.live.received(r.item.count, r.item.name, r.item.streamer)
   setTimeout(() => { giftNotice.value = '' }, 6000)
 }
@@ -204,6 +206,77 @@ function myProfileId () {
 }
 /** @type {Inventory | null} */
 let inventory = null
+const craftOpen = ref(false)
+const craftBusy = ref(false)
+/** @type {import('vue').ShallowRef<{ from: string, streamer: string, left: number }[]>} */
+const balances = shallowRef([])
+function refreshInventory () {
+  if (!inventory) return
+  inventoryItems.value = inventory.items
+  balances.value = inventory.balances()
+  weaponsCount.value = inventory.weapons.length
+}
+const weaponsCount = ref(0)
+
+/**
+ * Craftea `recipeId` con material del streamer `from`. Lo del mapa va delante de ti; un monstruo,
+ * a tres casillas; un arma, al inventario.
+ * @param {string} recipeId @param {string} from
+ */
+async function craft (recipeId, from) {
+  const r = recipeOf(recipeId)
+  if (!r || !inventory || !store || !myPk || craftBusy.value) return
+  const view = mounted(globalView(), 'view')
+  let pos = frontTile()
+  if (r.group === 'monster') {
+    const [dx, dy] = FACING_DIR[view.facing]
+    pos = { x: myTilePos().x + dx * 3, y: myTilePos().y + dy * 3 }
+  }
+  if (r.group !== 'weapon' && !passableAt(pos.x, pos.y, view.ground, store).passable) { craftNotice.value = t.value.craft.blocked; return }
+  craftBusy.value = true
+  try {
+    const paid = await inventory.craft(r.id, from)
+    if (!paid.ok) { craftNotice.value = t.value.craft.notEnough; return }
+    if (r.group === 'build') placeCrafted(r, pos, paid.gift)
+    else if (r.group === 'monster' && r.role) mounted(combat, 'combat').spawnCrafted(r.role, pos, myStandingSync() ?? 0, paid.gift)
+    craftNotice.value = t.value.craft.done(t.value.craft.names[r.id] || r.id)
+  } catch (e) {
+    console.error('[gridgame] craft failed', e)
+    craftNotice.value = t.value.craft.failed
+  } finally {
+    craftBusy.value = false
+    refreshInventory()
+    setTimeout(() => { craftNotice.value = '' }, 4000)
+  }
+}
+const craftNotice = ref('')
+/** @type {string | null} mi teletransportador que espera pareja */
+let looseTeleporter = null
+
+/**
+ * @param {import('./craft.js').Recipe} r @param {Pos} pos @param {import('./craft.js').GiftMark} gift
+ */
+function placeCrafted (r, pos, gift) {
+  if (!store || !myPk) return
+  const obj = makeObject('crafted_prop', { creator: myPk, ts: Date.now(), pos })
+  obj.payload = { ...obj.payload, kind: r.kind, solid: !!r.solid, gift }
+  if (r.kind === 'teleporter') {
+    // Se enlaza con mi último teletransportador suelto.
+    const loose = looseTeleporter ? store.get(looseTeleporter) : null
+    looseTeleporter = null
+    if (loose && loose.pos && !loose.payload?.to) {
+      obj.payload.to = { ...loose.pos }
+      const other = { ...loose, ts: Date.now(), payload: { ...loose.payload, to: { ...pos } } }
+      store.upsert(other, { creatorOnline: true })
+      link?.broadcastObjectState(other)
+    } else {
+      obj.payload.to = null
+      looseTeleporter = obj.id
+    }
+  }
+  store.upsert(obj, { creatorOnline: true })
+  link?.broadcastObjectState(obj)
+}
 /** @type {import('vue').ShallowRef<import('./inventory.js').InventoryItem[]>} */
 const inventoryItems = shallowRef([])
 const giftNotice = ref('')
@@ -331,6 +404,23 @@ function tryStep (dx, dy) {
 // (cambiar de pestaña) no te teletransporte.
 const WALK_TILES_PER_S = 9
 let lastMoveAt = 0
+// Pisar un teletransportador (de quien sea) te lleva a su pareja. Solo al ENTRAR en la casilla:
+// al llegar estás sobre el otro, y no debe devolverte hasta que salgas y vuelvas a entrar.
+let teleTile = ''
+function checkTeleport () {
+  if (!store || life.isDead(performance.now())) return
+  const view = mounted(globalView(), 'view')
+  const p = myTilePos()
+  const key = `${p.x},${p.y}`
+  if (key === teleTile) return
+  teleTile = key
+  const to = teleportTarget(store.atTile(p.x, p.y))
+  if (!to) return
+  view.camera.x = to.x
+  view.camera.y = to.y
+  teleTile = `${to.x},${to.y}`
+}
+
 function tickMove () {
   const view = globalView()
   if (!view) return
@@ -368,6 +458,7 @@ function tickMove () {
     // Media pantalla en casillas: un grupo que sale del doble de esto (y queda lejos) se elimina.
     screen: { halfW: view.canvas.clientWidth / view.tileSize / 2, halfH: view.canvas.clientHeight / view.tileSize / 2 }
   })
+  checkTeleport()
   sendPosition(now)
   updateLife(now)
   link?.setViewport({
@@ -429,7 +520,10 @@ function tryAttackNearest () {
   if (!target) return
   // Sin saber aún mi reputación, el golpe es el base (1): no se inventa un bonus.
   const standing = myStandingSync()
-  const amount = standing == null ? 1 : Math.max(1, Math.floor(5 * standing + 1))
+  const base = standing == null ? 1 : Math.max(1, Math.floor(5 * standing + 1))
+  // Con un arma crafteada con regalos, la mejor que tengas suma (src/world/power.js): al menos +1.
+  const weapon = inventory?.bestWeapon()
+  const amount = base + (weapon ? Math.max(1, Math.round(5 * powerFor(weapon.power_cap, standing ?? 0))) : 0)
   if (target.creator === myPk) {
     mounted(combat, 'combat').applyHit(target.id, amount)
   } else {
@@ -466,8 +560,9 @@ onMounted(async () => {
     saved = await loadPosition(us)
     saver = new PositionSaver(us, { onError: (e) => { console.error('[gridgame] could not save position', e); saveProblem.value = true } })
     const inv = new Inventory(us)
-    inventoryItems.value = await inv.load()
+    await inv.load()
     inventory = inv
+    refreshInventory()
   } catch (e) {
     console.error('[gridgame] store unavailable: position is not saved', e)
     saveProblem.value = true
@@ -594,7 +689,24 @@ onBeforeUnmount(() => {
     <div v-if="giftNotice" class="status gift" data-testid="gift-received">{{ giftNotice }}</div>
     <div v-if="inventoryItems.length" class="inventory" data-testid="inventory">
       <div class="inventory-title">{{ t.live.inventory }}</div>
-      <div v-for="it in inventoryItems" :key="it.id" class="inventory-item" :title="t.live.signedBy(it.streamer)">{{ it.count }}× {{ it.name }}</div>
+      <div v-for="b in balances" :key="b.from" class="inventory-item" :title="t.live.signedBy(b.streamer)">
+        @{{ b.streamer }} · {{ t.craft.material(b.left) }}
+      </div>
+      <div v-if="weaponsCount" class="inventory-item">{{ t.craft.weapons(weaponsCount) }}</div>
+      <button type="button" class="craft-toggle" data-testid="craft-open" @click="craftOpen = !craftOpen">{{ craftOpen ? t.craft.close : t.craft.open }}</button>
+      <div v-if="craftOpen" class="craft" data-testid="craft">
+        <div v-for="b in balances" :key="b.from" class="craft-streamer">
+          <div class="craft-from">{{ t.craft.with(b.streamer) }}</div>
+          <div v-for="g in ['build', 'monster', 'weapon']" :key="g" class="craft-group">
+            <div class="craft-group-title">{{ t.craft.groups[g] }}</div>
+            <button v-for="r in RECIPES.filter((x) => x.group === g)" :key="r.id" type="button" class="craft-btn"
+              :data-testid="`craft-${r.id}`" :disabled="craftBusy || b.left < r.cost" @click="craft(r.id, b.from)">
+              {{ t.craft.names[r.id] || r.id }} · {{ r.cost }}
+            </button>
+          </div>
+        </div>
+      </div>
+      <div v-if="craftNotice" class="craft-notice" data-testid="craft-notice">{{ craftNotice }}</div>
     </div>
   </div>
   <div v-if="respawnIn > 0" class="respawn" data-testid="respawn">
@@ -688,6 +800,11 @@ dotrino-topbar {
 .status.gift { opacity: 1; color: #ff9ec1; font-weight: 700; }
 .inventory { position: absolute; right: 8px; bottom: 8px; max-height: 40%; overflow-y: auto; padding: 6px 10px; border-radius: 8px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 13px; pointer-events: auto; }
 .inventory-title { font-weight: 700; margin-bottom: 4px; }
+.craft-toggle, .craft-btn { margin: 4px 4px 0 0; padding: 3px 8px; border: 0; border-radius: 6px; background: var(--dt-primary, #00658c); color: #fff; font: inherit; cursor: pointer; }
+.craft-btn:disabled { opacity: 0.4; cursor: default; }
+.craft-from { margin-top: 6px; font-weight: 700; }
+.craft-group-title { margin-top: 4px; opacity: 0.8; }
+.craft-notice { margin-top: 4px; color: #ffcf6b; }
 
 .live {
   position: absolute; top: 12px; left: 12px; width: min(300px, 60vw); max-height: 45vh; overflow: hidden;

@@ -62,6 +62,19 @@ export const messages = {
       open: 'Ver su perfil',
     },
     // El directo de TikTok: el tuyo (chat y regalos) o el de otro jugador (enlazar tu TikTok).
+    craft: {
+      open: 'Craftear',
+      close: 'Cerrar',
+      with: (/** @type {string} */ s) => `Con lo regalado en el directo de @${s}`,
+      material: (/** @type {number} */ n) => `${n} de material`,
+      weapons: (/** @type {number} */ n) => n === 1 ? '1 arma' : `${n} armas`,
+      groups: /** @type {Record<string, string>} */ ({ build: 'Para el mapa', monster: 'Monstruos', weapon: 'Armas' }),
+      names: /** @type {Record<string, string>} */ ({ wall: 'Muro', flowers: 'Flores', mushroom: 'Hongo', bush: 'Arbusto', tree: 'Árbol', teleporter: 'Teletransportador', minion: 'Esbirro', leader: 'Líder', boss: 'Jefe', sword: 'Espada', fine_sword: 'Espada fina', legend_sword: 'Espada legendaria' }),
+      done: (/** @type {string} */ n) => `Hecho: ${n}`,
+      notEnough: 'No te alcanza el material de ese directo.',
+      blocked: 'Ahí no cabe: mira hacia una casilla libre.',
+      failed: 'No se pudo craftear. Inténtalo otra vez.',
+    },
     live: {
       title: (/** @type {string} */ s) => `Directo de @${s}`,
       waiting: 'Tu directo de TikTok',
@@ -132,6 +145,19 @@ export const messages = {
     roster: {
       title: 'Players',
       open: 'View their profile',
+    },
+    craft: {
+      open: 'Craft',
+      close: 'Close',
+      with: (/** @type {string} */ s) => `With your gifts on @${s}'s live`,
+      material: (/** @type {number} */ n) => `${n} material`,
+      weapons: (/** @type {number} */ n) => n === 1 ? '1 weapon' : `${n} weapons`,
+      groups: /** @type {Record<string, string>} */ ({ build: 'For the map', monster: 'Monsters', weapon: 'Weapons' }),
+      names: /** @type {Record<string, string>} */ ({ wall: 'Wall', flowers: 'Flowers', mushroom: 'Mushroom', bush: 'Bush', tree: 'Tree', teleporter: 'Teleporter', minion: 'Minion', leader: 'Leader', boss: 'Boss', sword: 'Sword', fine_sword: 'Fine sword', legend_sword: 'Legendary sword' }),
+      done: (/** @type {string} */ n) => `Done: ${n}`,
+      notEnough: 'Not enough material from that live.',
+      blocked: 'It does not fit there: face a free tile.',
+      failed: 'Could not craft. Try again.',
     },
     live: {
       title: (/** @type {string} */ s) => `@${s} live`,
