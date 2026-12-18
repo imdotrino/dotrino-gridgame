@@ -15,7 +15,7 @@
     "@dotrino/identity": "0.146.3",
     "@dotrino/nav": "0.3.0",
     "@dotrino/profile": "0.21.1",
-    "@dotrino/proxy-client": "0.80.1",
+    "@dotrino/proxy-client": "0.81.1",
     "@dotrino/remote-agent": "0.65.1",
     "@dotrino/reputation": "0.13.0",
     "@dotrino/store": "0.15.2",
