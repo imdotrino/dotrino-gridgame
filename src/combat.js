@@ -166,6 +166,8 @@ export class CombatHost {
     /** @type {Map<string, PlacedObject[]>} */
     const packs = new Map()
     for (const m of this.myMonsters()) {
+      // Los crafteados se quedan: costaron regalos, no son monstruos salvajes de la zona.
+      if (m.payload.gift) continue
       const k = m.payload.pack || m.id
       let list = packs.get(k)
       if (!list) { list = []; packs.set(k, list) }
@@ -246,7 +248,8 @@ export class CombatHost {
    * @param {PeerTarget[]} [others]
    */
   _act (m, now, player, structures, isPassable, playerSafe, others = []) {
-    if (chebyshev(m.pos, player) > DESPAWN_RADIUS) {
+    // Un monstruo crafteado con regalos es del que lo pagó: no se va por alejarse.
+    if (!m.payload.gift && chebyshev(m.pos, player) > DESPAWN_RADIUS) {
       this.store.remove(m.id)
       this.peerLink?.broadcastObjectGone(m.id)
       return

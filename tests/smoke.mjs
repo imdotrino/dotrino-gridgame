@@ -253,6 +253,16 @@ const back = ls.get('w1')
 truthy('vuelve a su casa', Math.max(Math.abs(back.pos.x - 10), Math.abs(back.pos.y)) <= 3)
 eq('y se calma', back.payload.provoked, false)
 
+{
+  // Un monstruo crafteado con regalos no se va por alejarse: ni por el radio ni con su grupo.
+  const cs2 = new LocalStore({ myPeerId: 'me' })
+  const ch2 = new CombatHost({ store: cs2, myPubkey: 'me', onPlayerHit: () => {}, rand: rnd })
+  const cm = ch2.spawnCrafted('minion', { x: 0, y: 0 }, 0, { from: 'A', receipts: ['g1'] })
+  let ct = 1
+  for (let i = 0; i < 5; i++) { ct += 2000; ch2.tick(ct, { player: { x: 500, y: 500 }, rep: 0, isPassable: () => true, screen: { halfW: 30, halfH: 14 } }) }
+  truthy('el crafteado sigue ahí con el jugador a 500 casillas', !!cs2.get(cm.id))
+}
+
 console.log('12d) El grupo que sale de la zona de memoria (2× pantalla) se va y deja sitio')
 const desk = { halfW: 30, halfH: 14 }
 const phone = { halfW: 6, halfH: 11 }
