@@ -11,6 +11,9 @@ import { initIdentity, getMyPubkey, getIdentity, getReputation, repOf, repOfSync
 import { makeObject } from './objects/standard.js'
 import { openStore, loadPosition, PositionSaver } from './save.js'
 import { Inventory, verifyGiftReceipt } from './inventory.js'
+import { makeGiftProof, checkGiftProof, CRAFTED_AUD } from './net/giftProof.js'
+import { signedFor, verifySignedFor } from '@dotrino/identity/assertion'
+import { samePubkey } from '@dotrino/proxy-client'
 import { RECIPES, recipeOf, teleportTarget } from './craft.js'
 import { powerFor } from './world/power.js'
 import { passableAt } from './world/collision.js'
@@ -250,6 +253,26 @@ async function craft (recipeId, from) {
   }
 }
 const craftNotice = ref('')
+
+/** @type {Map<string, Promise<any>>} id del objeto → su prueba (una firma por objeto y sesión) */
+const craftedProofs = new Map()
+/**
+ * La prueba de algo que crafteé (src/net/giftProof.js): mi cuenta firma de qué recibos salió,
+ * y van los recibos, que están en mi inventario.
+ * @param {import('./types').WorldObject} obj @param {any} vault
+ */
+function proveCrafted (obj, vault) {
+  let p = craftedProofs.get(obj.id)
+  if (!p) {
+    const ids = obj.payload?.gift?.receipts || []
+    const receipts = ids.map((/** @type {string} */ id) => inventory?.items.find((i) => i.id === id)?.receipt)
+    if (receipts.some((r) => !r)) return Promise.reject(Object.assign(new Error('a receipt of this crafted object is not in my inventory'), { code: 'receipt-missing' }))
+    p = makeGiftProof(obj, /** @type {any[]} */ (receipts), (fields) => signedFor(vault, { aud: CRAFTED_AUD, fields, ttlMs: 365 * 24 * 60 * 60 * 1000 }))
+    craftedProofs.set(obj.id, p)
+    p.catch(() => craftedProofs.delete(obj.id))
+  }
+  return p
+}
 /** @type {string | null} mi teletransportador que espera pareja */
 let looseTeleporter = null
 
@@ -605,6 +628,10 @@ onMounted(async () => {
     try {
       const net = new PeerLink({ store, identity: vault, repOfSync, url: import.meta.env.VITE_WS_URL || undefined })
       link = net
+      net.giftProof = {
+        provide: (obj) => proveCrafted(obj, vault),
+        check: (obj, proof) => checkGiftProof(obj, proof, { verifySignedFor, samePubkey })
+      }
       net.subscribe(onNetEvent)
       await net.start(myPk, vault)
       host.setPeerLink(net)

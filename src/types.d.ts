@@ -40,7 +40,7 @@ export interface Payload {
   // Teletransportador (src/craft.js): a dónde lleva
   to?: Pos | null
   // Lo crafteado con regalos de un directo: de qué cuenta y de qué recibos salió
-  gift?: { from: string, streamer: string, receipts: string[] }
+  gift?: { from: string, streamer: string, recipe: string, receipts: string[] }
   heal?: number
   power_cap?: number
   friendly?: boolean
@@ -124,6 +124,8 @@ export type WireMessage =
   | { type: 'hit', enemyId: string, amount: number, ts: number }
   | { type: 'enemy_died', id: string, loot_template: string[], pos: Pos, ts: number }
   | { type: 'live_agent', agent: string, streamer: string, ts: number }
+  | { type: 'gift_proof_req', id: string }
+  | { type: 'gift_proof', id: string, proof: unknown }
 
 /** Lo que PeerLink cuenta a quien se suscribe. */
 export type NetEvent =

@@ -10,7 +10,7 @@
 /**
  * @typedef {'build' | 'monster' | 'weapon'} RecipeGroup
  * @typedef {{ id: string, group: RecipeGroup, cost: number, kind: string, solid?: boolean, role?: import('./types').MonsterRole, power_cap?: number }} Recipe
- * @typedef {{ from: string, streamer: string, receipts: string[] }} GiftMark
+ * @typedef {{ from: string, streamer: string, recipe: string, receipts: string[] }} GiftMark
  */
 
 /** @type {Recipe[]} */

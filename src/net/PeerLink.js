@@ -23,6 +23,7 @@
 
 import { getWebSocketProxyClient, identitySealing } from '@dotrino/proxy-client'
 import { PeerGating } from './gating.js'
+import { PROOF_REQ, PROOF } from './giftProof.js'
 
 const CHANNEL = 'gridgame'
 const DISCOVERY_MS = 5000
@@ -32,6 +33,8 @@ const DISCOVERY_MS = 5000
 // un hecho permanente (se arregla en cuanto actualice su app), y preguntar en cada
 // fotograma sería una tormenta de peticiones.
 const RETRY_UNREACHABLE_MS = 30000
+// Cada cuánto se vuelve a pedir la prueba de un objeto crafteado que todavía no llegó.
+const PROOF_ASK_MS = 15000
 // INTERÉS (dueño, 2026-11-04): a un jugador se le sigue fuera de mi vista hasta que no tenga
 // ningún elemento relacionado conmigo. Vínculo, cualquiera de estos:
 //   - está en mi zona de visión (2× mi pantalla),
@@ -111,6 +114,15 @@ export class PeerLink {
     // cuenta de TikTok con su perfil (src/net/TikTokLive.js).
     /** @type {{ agent: string, streamer: string } | null} */
     this.liveAgent = null
+    // Lo crafteado de otros no se enseña hasta comprobar su prueba (src/net/giftProof.js).
+    /** @type {{ provide: (obj: WorldObject) => Promise<any>, check: (obj: WorldObject, proof: any) => Promise<{ ok: boolean, reason?: string }> } | null} */
+    this.giftProof = null
+    /** @type {Map<string, { obj: WorldObject, askedAt: number }>} id → último estado, esperando prueba */
+    this.giftPending = new Map()
+    /** @type {Set<string>} */
+    this.giftOk = new Set()
+    /** @type {Set<string>} */
+    this.giftBad = new Set()
 
     this.client.on('connect', () => this._emit({ kind: 'connected' }))
     this.client.on('disconnect', () => this._emit({ kind: 'disconnected' }))
@@ -383,6 +395,22 @@ export class PeerLink {
     return this.client.sendSealed([agent], payload, { app: 'gridgame' })
   }
 
+  // ---------- lo crafteado ----------
+
+  /**
+   * Un objeto crafteado de otro: se guarda aparte (sin enseñarlo) y se le pide la prueba a su
+   * creador; uno que ya no pasó la prueba no vuelve.
+   * @param {string} pk @param {string} token @param {WorldObject} obj
+   */
+  _holdCrafted (pk, token, obj) {
+    if (this.giftBad.has(obj.id)) return
+    const now = Date.now()
+    const held = this.giftPending.get(obj.id)
+    const askedAt = held?.askedAt || 0
+    this.giftPending.set(obj.id, { obj, askedAt: now - askedAt >= PROOF_ASK_MS ? now : askedAt })
+    if (now - askedAt >= PROOF_ASK_MS) this._sendSealed(pk, token, { type: PROOF_REQ, id: obj.id })
+  }
+
   // ---------- incoming ----------
 
   /**
@@ -423,9 +451,38 @@ export class PeerLink {
           this._emit({ kind: 'rejected', from: pk || fromToken, reason: 'not-creator', id: msg.obj?.id })
           break
         }
+        if (msg.obj.payload?.gift && !this.giftOk.has(msg.obj.id)) { this._holdCrafted(pk, fromToken, msg.obj); break }
         this.store.upsert(msg.obj, { creatorOnline: true })
         break
+      case PROOF_REQ: {
+        // Me piden la prueba de algo mío: solo de lo que yo creé.
+        const obj = typeof msg.id === 'string' ? this.store.get(msg.id) : null
+        if (!pk || !obj || obj.creator !== this.myPubkey || !obj.payload?.gift || !this.giftProof) break
+        this.giftProof.provide(obj)
+          .then((proof) => this._sendSealed(pk, fromToken, { type: PROOF, id: obj.id, proof }))
+          .catch((e) => console.warn(`[gridgame] cannot prove crafted ${obj.id}: ${e?.code || e?.message}`))
+        break
+      }
+      case PROOF: {
+        const held = typeof msg.id === 'string' ? this.giftPending.get(msg.id) : null
+        if (!held || held.obj.creator !== pk || !this.giftProof) break
+        this.giftProof.check(held.obj, msg.proof).then((r) => {
+          const now = this.giftPending.get(held.obj.id)
+          if (!now) return
+          this.giftPending.delete(held.obj.id)
+          if (r.ok) {
+            this.giftOk.add(held.obj.id)
+            this.store.upsert(now.obj, { creatorOnline: true })
+          } else {
+            this.giftBad.add(held.obj.id)
+            console.warn(`[gridgame] crafted ${held.obj.id} from ${pk.slice(0, 24)}… rejected: ${r.reason}`)
+            this._emit({ kind: 'rejected', from: pk, reason: 'gift-proof:' + r.reason, id: held.obj.id })
+          }
+        }).catch((e) => console.warn(`[gridgame] checking crafted ${held.obj.id} failed: ${e?.code || e?.message}`))
+        break
+      }
       case 'object_gone': {
+        if (msg.id && this.giftPending.get(msg.id)?.obj.creator === pk) this.giftPending.delete(msg.id)
         const prev = msg.id ? this.store.get(msg.id) : null
         if (!prev) break
         if (prev.creator !== pk) {

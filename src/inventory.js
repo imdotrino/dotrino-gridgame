@@ -114,7 +114,7 @@ export class Inventory {
     const used = this.items.filter((i) => plan.take.some((t) => t.id === i.id))
     const same = canCraftTogether(used)
     if (!same.ok) return same
-    const gift = { from, streamer: used[0].streamer, receipts: used.map((i) => i.id) }
+    const gift = { from, streamer: used[0].streamer, recipe: r.id, receipts: used.map((i) => i.id) }
     const ts = Date.now()
     const weapon = r.group === 'weapon' ? { id: `w:${ts.toString(36)}:${Math.random().toString(36).slice(2, 6)}`, recipe: r.id, power_cap: r.power_cap || 0, gift, ts } : null
     await this.store.appendMessage(INVENTORY_THREAD, { id: `spend:${ts}:${Math.random().toString(36).slice(2, 6)}`, ts, spend: plan.take, recipe: r.id, ...(weapon ? { weapon } : {}) })

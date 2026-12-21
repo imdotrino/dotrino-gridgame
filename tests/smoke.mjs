@@ -13,6 +13,7 @@ import { threatFor, structuresNear, pickTarget, stepToward, spawnSpot, makePack,
 import { CombatHost } from '../src/combat.js'
 import { PositionSaver, loadPosition, POS_THREAD } from '../src/save.js'
 import { PeerLink } from '../src/net/PeerLink.js'
+import { makeGiftProof, checkGiftProof } from '../src/net/giftProof.js'
 import { PlayerLife, MAX_HP, RESPAWN_MS, PROTECT_MS } from '../src/world/life.js'
 
 let passed = 0, failed = 0
@@ -495,6 +496,68 @@ console.log('N) Directo de TikTok: solo se cree lo que viene de un agente conoci
   eq('teletransportador con pareja lleva a su sitio', teleportTarget([{ type: 'prop', payload: { kind: 'teleporter', to: { x: 4, y: -2 } } }]), { x: 4, y: -2 })
   eq('suelto no lleva a ningún lado', teleportTarget([{ type: 'prop', payload: { kind: 'teleporter', to: null } }]), null)
   eq('las recetas existen', ['wall', 'teleporter', 'boss', 'legend_sword'].every((id) => recipeOf(id)), true)
+}
+
+console.log('Lo crafteado de otro trae su prueba (src/net/giftProof.js)')
+{
+  // Firmas de mentira: vale si `signature === 'ok'`, y la cuenta sale de la llave.
+  const accounts = { 'dev-me': 'CUENTA-YO', 'agent-a': 'CUENTA-A', 'agent-x': 'CUENTA-X' }
+  const deps = {
+    verifySignedFor: async ({ signature, publickey }) => signature === 'ok' && accounts[publickey] ? { ok: true, profileId: accounts[publickey] } : { ok: false, reason: 'bad' },
+    samePubkey: (a, b) => a === b
+  }
+  const CHAIN = [{ acta: 'x'.repeat(50) }]
+  const rec = (id, to, count, publickey = 'agent-a') => ({ data: { v: 1, id, to, gift: { name: 'Rose', count, diamonds: 1 } }, signature: 'ok', publickey, chain: CHAIN })
+  const wall = { id: 'o1', type: 'prop', creator: 'dev-me', ts: 1, pos: { x: 0, y: 0 }, payload: { kind: 'rock_pile_gray', gift: { from: 'CUENTA-A', streamer: 'a_live', recipe: 'wall', receipts: ['r1', 'r2'] } } }
+  const sign = async (fields) => ({ body: { aud: 'gridgame-crafted', ...fields }, signature: 'ok', publickey: 'dev-me', chain: [] })
+  const proof = await makeGiftProof(wall, [rec('r1', 'CUENTA-YO', 1), rec('r2', 'CUENTA-YO', 1)], sign)
+  eq('la cadena del agente va una sola vez', proof.chains.length, 1)
+  eq('una prueba buena vale', (await checkGiftProof(wall, proof, deps)).ok, true)
+  const as = (obj, pr) => checkGiftProof(obj, pr, deps).then((r) => r.ok ? 'ok' : r.reason)
+  eq('firmada por otro aparato, no', await as({ ...wall, creator: 'dev-otro' }, proof), 'claim-not-from-creator')
+  eq('recibos para otra cuenta, no', await as(wall, await makeGiftProof(wall, [rec('r1', 'CUENTA-OTRA', 1), rec('r2', 'CUENTA-OTRA', 1)], sign)), 'receipt-not-for-owner')
+  eq('recibos de otro streamer, no', await as(wall, await makeGiftProof(wall, [rec('r1', 'CUENTA-YO', 1, 'agent-x'), rec('r2', 'CUENTA-YO', 1, 'agent-x')], sign)), 'receipt-not-from-streamer')
+  const boss = { id: 'o2', type: 'enemy', creator: 'dev-me', ts: 1, pos: { x: 0, y: 0 }, payload: { role: 'boss', gift: { from: 'CUENTA-A', streamer: 'a_live', recipe: 'boss', receipts: ['r1'] } } }
+  eq('un jefe con un regalo de 5, no', await as(boss, await makeGiftProof(boss, [rec('r1', 'CUENTA-YO', 5)], sign)), 'not-enough')
+  eq('un muro que dice ser jefe, no', await as({ ...wall, payload: { ...wall.payload, gift: { ...wall.payload.gift, recipe: 'boss' } } }, proof), 'recipe-does-not-fit')
+  eq('ids cambiados, no', await as({ ...wall, payload: { ...wall.payload, gift: { ...wall.payload.gift, receipts: ['r2', 'r1'] } } }, proof), 'claim-does-not-match')
+  eq('sin prueba, no', await as(wall, null), 'shape')
+}
+
+{
+  // En la red: lo crafteado de otro espera su prueba; con ella se enseña, sin ella no.
+  const st = new LocalStore({ myPeerId: 'me' })
+  const sent = []
+  const pl = Object.create(PeerLink.prototype)
+  let verdict = { ok: true }
+  Object.assign(pl, {
+    store: st, myPubkey: 'me', unreachable: new Map(), _listeners: new Set(),
+    tokenToPubkey: new Map([['tbob', 'bob']]), gating: { accept: () => ({ ok: true }) },
+    giftPending: new Map(), giftOk: new Set(), giftBad: new Set(),
+    giftProof: { provide: async () => ({}), check: async () => verdict },
+    _sendSealed: (pk, token, msg) => sent.push(`${pk}:${msg.type}:${msg.id || ''}`)
+  })
+  const meta = { sealed: true }
+  const crafted = (id) => ({ id, type: 'prop', creator: 'bob', ts: 1, pos: { x: 0, y: 0 }, payload: { kind: 'rock_pile_gray', gift: { from: 'A', streamer: 'a', recipe: 'wall', receipts: ['r1'] } } })
+  pl._onMessage('tbob', { type: 'object_state', obj: crafted('c1'), ts: 1 }, meta)
+  eq('crafteado de otro: no se enseña todavía', st.get('c1'), null)
+  truthy('y se le pide la prueba a su creador', sent.includes('bob:gift_proof_req:c1'))
+  pl._onMessage('tbob', { type: 'gift_proof', id: 'c1', proof: {} }, meta)
+  await new Promise((r) => setTimeout(r, 0))
+  truthy('con la prueba buena, se enseña', !!st.get('c1'))
+  verdict = { ok: false, reason: 'not-enough' }
+  const warn = console.warn; console.warn = () => {}
+  pl._onMessage('tbob', { type: 'object_state', obj: crafted('c2'), ts: 1 }, meta)
+  pl._onMessage('tbob', { type: 'gift_proof', id: 'c2', proof: {} }, meta)
+  await new Promise((r) => setTimeout(r, 0))
+  pl._onMessage('tbob', { type: 'object_state', obj: crafted('c2'), ts: 2 }, meta)
+  console.warn = warn
+  eq('con una prueba mala, ni ahora ni después', st.get('c2'), null)
+  st.upsert({ id: 'mine', type: 'prop', creator: 'me', ts: 1, pos: { x: 0, y: 0 }, payload: { kind: 'rock_pile_gray', gift: { from: 'A', streamer: 'a', recipe: 'wall', receipts: ['r1'] } } })
+  sent.length = 0
+  pl._onMessage('tbob', { type: 'gift_proof_req', id: 'mine' }, meta)
+  await new Promise((r) => setTimeout(r, 0))
+  truthy('me la piden de lo mío: la mando', sent.includes('bob:gift_proof:mine'))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)
