@@ -139,8 +139,8 @@ const unreachableText = computed(() => {
   const code = unreachable.value[0].code
   // Los motivos son las claves de texto de `unreachable` (todas menos `head`).
   const reason = /** @type {Record<string, unknown>} */ (t.value.unreachable)[code]
-  const motivo = (typeof reason === 'string' && reason) || t.value.unreachable.unknown
-  return t.value.unreachable.head(unreachable.value.length) + ' ' + motivo
+  const reasonText = (typeof reason === 'string' && reason) || t.value.unreachable.unknown
+  return t.value.unreachable.head(unreachable.value.length) + ' ' + reasonText
 })
 /** @param {NetEvent} e */
 function onNetEvent (e) {
@@ -180,7 +180,7 @@ function feedText (item) {
 /**
  * Un regalo mío en un directo: si el recibo es para mí y lo firmó la cuenta del que transmite,
  * entra en MI inventario (en mi almacén). Ver src/inventory.js.
- * @param {any} receipt @param {string} agent  el aparato que lo mandó: tiene que ser el que firmó
+ * @param {import('./inventory.js').GiftReceipt} receipt @param {string} agent  el aparato que lo mandó: tiene que ser el que firmó
  */
 async function receiveGift (receipt, agent) {
   if (!inventory) return
@@ -199,7 +199,7 @@ function myProfileId () {
   if (!_myProfile) {
     const id = getIdentity()
     if (!id) return Promise.reject(Object.assign(new Error('no identity'), { code: 'no-identity' }))
-    _myProfile = id.signData({ probe: 'gridgame-profile' }).then((/** @type {any} */ r) => {
+    _myProfile = id.signData({ probe: 'gridgame-profile' }).then((r) => {
       if (!r?.profileId) throw Object.assign(new Error('no profile id in my signature'), { code: 'no-profile' })
       return r.profileId
     })
@@ -254,12 +254,12 @@ async function craft (recipeId, from) {
 }
 const craftNotice = ref('')
 
-/** @type {Map<string, Promise<any>>} id del objeto → su prueba (una firma por objeto y sesión) */
+/** @type {Map<string, Promise<import('./net/giftProof.js').GiftProof>>} id del objeto → su prueba (una firma por objeto y sesión) */
 const craftedProofs = new Map()
 /**
  * La prueba de algo que crafteé (src/net/giftProof.js): mi cuenta firma de qué recibos salió,
  * y van los recibos, que están en mi inventario.
- * @param {import('./types').WorldObject} obj @param {any} vault
+ * @param {import('./types').WorldObject} obj @param {import('@dotrino/identity').Identity} vault
  */
 function proveCrafted (obj, vault) {
   let p = craftedProofs.get(obj.id)
@@ -267,7 +267,7 @@ function proveCrafted (obj, vault) {
     const ids = obj.payload?.gift?.receipts || []
     const receipts = ids.map((/** @type {string} */ id) => inventory?.items.find((i) => i.id === id)?.receipt)
     if (receipts.some((r) => !r)) return Promise.reject(Object.assign(new Error('a receipt of this crafted object is not in my inventory'), { code: 'receipt-missing' }))
-    p = makeGiftProof(obj, /** @type {any[]} */ (receipts), (fields) => signedFor(vault, { aud: CRAFTED_AUD, fields, ttlMs: 365 * 24 * 60 * 60 * 1000 }))
+    p = makeGiftProof(obj, /** @type {import('./inventory.js').GiftReceipt[]} */ (receipts), (fields) => signedFor(vault, { aud: CRAFTED_AUD, fields, ttlMs: 365 * 24 * 60 * 60 * 1000 }))
     craftedProofs.set(obj.id, p)
     p.catch(() => craftedProofs.delete(obj.id))
   }

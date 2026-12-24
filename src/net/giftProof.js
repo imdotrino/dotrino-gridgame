@@ -21,7 +21,8 @@ export const PROOF = 'gift_proof'
 
 /**
  * @typedef {import('../inventory.js').GiftReceipt} GiftReceipt
- * @typedef {{ claim: { body: any, signature: string, publickey: string, chain: any[] }, chains: any[][], receipts: { data: any, signature: string, publickey: string, chain: number }[] }} GiftProof
+ * @typedef {import('../inventory.js').GiftReceiptData} GiftReceiptData
+ * @typedef {{ claim: { body: Record<string, unknown>, signature: string, publickey: string, chain: unknown[] }, chains: unknown[][], receipts: { data: GiftReceiptData, signature: string, publickey: string, chain: number }[] }} GiftProof
  */
 
 /**
@@ -37,7 +38,7 @@ export async function makeGiftProof (obj, receipts, sign) {
   const claim = await sign({ obj: obj.id, recipe: gift.recipe, receipts: gift.receipts })
   /** @type {string[]} */
   const seen = []
-  /** @type {any[][]} */
+  /** @type {unknown[][]} */
   const chains = []
   const out = receipts.map((r) => {
     const key = JSON.stringify(r.chain || [])
@@ -52,16 +53,17 @@ export async function makeGiftProof (obj, receipts, sign) {
  * ¿Vale la prueba de este objeto? `verifySignedFor` y `samePubkey` se inyectan (los da
  * @dotrino/identity/assertion y @dotrino/proxy-client), para probarlo sin red.
  * @param {import('../types').WorldObject} obj
- * @param {any} proof
- * @param {{ verifySignedFor: (a: any) => Promise<any>, samePubkey: (a: any, b: any) => boolean }} deps
+ * @param {unknown} received  lo que contestó su creador: llega de la red, se comprueba aquí
+ * @param {{ verifySignedFor: typeof import('@dotrino/identity/assertion').verifySignedFor, samePubkey: typeof import('@dotrino/proxy-client').samePubkey }} deps
  * @returns {Promise<{ ok: true, profileId: string } | { ok: false, reason: string }>}
  */
-export async function checkGiftProof (obj, proof, { verifySignedFor, samePubkey }) {
+export async function checkGiftProof (obj, received, { verifySignedFor, samePubkey }) {
   const gift = obj?.payload?.gift
   if (!gift || typeof gift.from !== 'string' || !Array.isArray(gift.receipts) || !gift.receipts.length) return { ok: false, reason: 'no-gift-mark' }
   const recipe = recipeOf(gift.recipe)
   if (!recipe) return { ok: false, reason: 'unknown-recipe' }
   if (!recipeFits(recipe, obj)) return { ok: false, reason: 'recipe-does-not-fit' }
+  const proof = /** @type {Partial<GiftProof> | null | undefined} */ (received)
   if (!proof || typeof proof !== 'object' || !proof.claim || !Array.isArray(proof.receipts) || !Array.isArray(proof.chains)) return { ok: false, reason: 'shape' }
 
   const c = proof.claim

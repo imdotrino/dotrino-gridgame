@@ -1,7 +1,7 @@
 {
   "name": "GridGame — Dotrino",
   "short_name": "GridGame",
-  "description": "Sandbox multijugador cooperativo en un grid: cada jugador crea su entorno y explora un mundo procedural infinito.",
+  "description": "Juego cooperativo para jugar con amigos en un mundo de casillas que no se acaba: cada jugador construye su parte.",
   "start_url": "./",
   "scope": "./",
   "launch_handler": {

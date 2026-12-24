@@ -2,7 +2,23 @@
 
 > **Parte del ecosistema [Dotrino](https://dotrino.com).** Dotrino es un ecosistema de aplicaciones centradas en la privacidad de los datos: tu información es tuya, y las decisiones sobre ella también — qué compartes, con quién, cuándo y por qué. Sin anuncios, sin cookies, sin rastreo de datos, sin vender tu identidad a nadie.
 
-Sandbox multijugador cooperativo en un grid del ecosistema [Dotrino](https://dotrino.github.io/dotrino/). Mundo subjetivo: cada peer hostea lo que crea y carga el entorno alrededor a medida que se mueve.
+Juego cooperativo en un mundo de casillas que no se acaba: [gridgame.dotrino.com](https://gridgame.dotrino.com/). Cada jugador construye su parte, se defiende de los monstruos que aparecen solos y puede ayudar a los demás. El mundo es subjetivo: cada jugador hostea lo que crea y recibe lo de quienes tiene cerca, sin un servidor de partida.
+
+Teclas: **WASD** o flechas para moverte, **Q** pone una roca, **M** un mercader, **F** ataca, **T** abre el tablero de dibujos. Cómo se juega: [wiki](https://wiki.dotrino.com/apps/juegos/).
+
+## Desarrollo
+
+```bash
+npm ci
+npm run dev          # http://localhost:3100
+npm run type-check   # JSDoc con checkJs y strict (tsconfig.json)
+npm test             # unitarias
+npm run build        # dist/
+```
+
+Vite + Vue 3, en JavaScript con tipos en JSDoc; las formas compartidas están en `src/types.d.ts`.
+Un push a `main` lo construye y publica la forja, que antes corre `type-check`: si falla, no se
+despliega. Las pruebas no las corre: van a mano.
 
 ## Filosofía
 
@@ -101,8 +117,8 @@ Aparecen solos, en **grupos**, alrededor de cada jugador (`src/world/threat.js`,
   estén, y quien llega tarde ve los que ya había.
 - **Correa**: ninguno persigue nada a más de 16 casillas de la casa de su grupo, ni
   provocado. Si lo sacas de ahí, se rinde, se calma y vuelve andando.
-- **Qué tan fuertes**: tu reputación tal como la ve la red (el registro compartido). No hay
-  nivel ni XP. Hasta saberla, no aparece ninguno nuevo.
+- **Qué tan fuertes**: tu reputación tal como la ve la red (el registro compartido, por
+  `@dotrino/reputation`; `src/identity.js`). No hay nivel ni XP. Hasta saberla, no aparece ninguno nuevo.
 - **Quién los hostea**: el jugador amenazado. Su vida, su movimiento y su golpe los decide
   él, así que para quien se defiende no hay latencia; el amigo que ayuda manda su golpe
   al dueño (`hit`).
@@ -131,7 +147,7 @@ siguiente, y es lo que los monstruos miran para no aparecer cerca de nadie.
 A un jugador se le sigue fuera de mi vista hasta que no tenga **ningún elemento relacionado**
 conmigo (`isLinked`, `src/net/PeerLink.js`). Vínculo es cualquiera de estos:
 
-- está en mi zona de visión (2× mi pantalla);
+- está en mi zona de visión (2× mi pantalla, `inMemoryZone` de `src/world/threat.js`);
 - un monstruo mío está en su zona (medida con mi pantalla: la suya no la sé);
 - un monstruo suyo está en mi zona;
 - un monstruo mío lo persigue porque le pegó (`provokedBy`, hasta que se calma).
@@ -179,7 +195,7 @@ como mucho una vez por segundo al cambiar de casilla, y siempre al ocultarse la 
 ## Pruebas
 
 ```bash
-npm test             # unitarias, sin DOM ni red (mundo, DSL, store)
+npm test             # unitarias, sin DOM ni red (mundo, monstruos, red simulada, directo, crafteo)
 npm run test:e2e     # punta a punta: DOS navegadores de verdad por el proxio real
 ```
 

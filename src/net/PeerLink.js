@@ -24,6 +24,7 @@
 import { getWebSocketProxyClient, identitySealing } from '@dotrino/proxy-client'
 import { PeerGating } from './gating.js'
 import { PROOF_REQ, PROOF } from './giftProof.js'
+import { chebyshev, inMemoryZone } from '../world/threat.js'
 
 const CHANNEL = 'gridgame'
 const DISCOVERY_MS = 5000
@@ -37,16 +38,16 @@ const RETRY_UNREACHABLE_MS = 30000
 const PROOF_ASK_MS = 15000
 // INTERÉS (dueño, 2026-11-04): a un jugador se le sigue fuera de mi vista hasta que no tenga
 // ningún elemento relacionado conmigo. Vínculo, cualquiera de estos:
-//   - está en mi zona de visión (2× mi pantalla),
+//   - está en mi zona de visión (2× mi pantalla: `inMemoryZone`, la misma de los monstruos),
 //   - un monstruo mío está en su zona (la mido con mi pantalla: la suya no la sé),
 //   - un monstruo suyo está en mi zona,
 //   - un monstruo mío va a por él porque le pegó (`provokedBy`).
 // Sin vínculo sale de mi host: no se le manda lo mío, solo mi posición de vez en cuando,
 // para que los dos notemos cuándo volvemos a estar cerca. Al volver a entrar se le manda
 // todo lo mío de una vez.
-const MEMORY_FACTOR = 2
 const FAR_POS_EVERY_MS = 5000
 const POS_STALE_MS = 15000
+
 /**
  * @typedef {import('../types').Pos} Pos
  * @typedef {import('../types').WorldObject} WorldObject
@@ -57,14 +58,10 @@ const POS_STALE_MS = 15000
  * @typedef {import('../types').WireMessage} WireMessage
  * @typedef {import('../types').NetEvent} NetEvent
  * @typedef {import('../types').RepOf} RepOf
+ * @typedef {import('../types').AgentMessage} AgentMessage
+ * @typedef {import('./giftProof.js').GiftProof} GiftProof
  * @typedef {import('@dotrino/identity').Identity} Identity
  */
-
-/**
- * @param {Pos} a
- * @param {Pos} b
- */
-const cheb = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y))
 
 export class PeerLink {
   /**
@@ -115,7 +112,7 @@ export class PeerLink {
     /** @type {{ agent: string, streamer: string } | null} */
     this.liveAgent = null
     // Lo crafteado de otros no se enseña hasta comprobar su prueba (src/net/giftProof.js).
-    /** @type {{ provide: (obj: WorldObject) => Promise<any>, check: (obj: WorldObject, proof: any) => Promise<{ ok: boolean, reason?: string }> } | null} */
+    /** @type {{ provide: (obj: WorldObject) => Promise<GiftProof>, check: (obj: WorldObject, proof: unknown) => Promise<{ ok: boolean, reason?: string }> } | null} */
     this.giftProof = null
     /** @type {Map<string, { obj: WorldObject, askedAt: number }>} id → último estado, esperando prueba */
     this.giftPending = new Map()
@@ -246,15 +243,11 @@ export class PeerLink {
   isLinked (pk) {
     const pos = this.playerPositions.get(pk)
     if (!pos || Date.now() - pos.at > POS_STALE_MS || !this.myPos || !this.screen) return true
-    const zw = this.screen.halfW * MEMORY_FACTOR
-    const zh = this.screen.halfH * MEMORY_FACTOR
-    /** @param {Pos} p @param {Pos} c */
-    const inZone = (p, c) => Math.abs(p.x - c.x) <= zw && Math.abs(p.y - c.y) <= zh
-    if (inZone(pos, this.myPos)) return true
+    if (inMemoryZone(pos, this.myPos, this.screen)) return true
     for (const o of this.store.inRect(-Infinity, -Infinity, Infinity, Infinity)) {
       if (o.type !== 'enemy' || !o.pos) continue
-      if (o.creator === this.myPubkey && (inZone(o.pos, pos) || o.payload?.provokedBy === pk)) return true
-      if (o.creator === pk && inZone(o.pos, this.myPos)) return true
+      if (o.creator === this.myPubkey && (inMemoryZone(o.pos, pos, this.screen) || o.payload?.provokedBy === pk)) return true
+      if (o.creator === pk && inMemoryZone(o.pos, this.myPos, this.screen)) return true
     }
     return false
   }
@@ -357,17 +350,17 @@ export class PeerLink {
    * @param {WireMessage} msg
    */
   _sendSealed (pubkey, token, msg) {
-    const mudo = this.unreachable.get(pubkey)
-    if (mudo && Date.now() < mudo.retryAt) return
+    const muted = this.unreachable.get(pubkey)
+    if (muted && Date.now() < muted.retryAt) return
     this.client.sendSealedTo(token, msg, { peerPubkey: pubkey })
       .then(() => {
         if (this.unreachable.delete(pubkey)) this._emit({ kind: 'peer-reachable', pk: pubkey })
       })
       .catch((e) => {
         const code = /** @type {{ code?: string } | undefined} */ (e)?.code || 'unknown'
-        const antes = this.unreachable.get(pubkey)
+        const previous = this.unreachable.get(pubkey)
         this.unreachable.set(pubkey, { code, retryAt: Date.now() + RETRY_UNREACHABLE_MS })
-        if (antes?.code !== code) {
+        if (previous?.code !== code) {
           console.warn(`[gridgame] cannot seal to ${pubkey.slice(0, 24)}…: ${code}`, e)
           this._emit({ kind: 'peer-unreachable', pk: pubkey, code })
         }
@@ -431,7 +424,7 @@ export class PeerLink {
     // Lo del agente del directo de TikTok no es de la partida: lo atiende TikTokLive, que
     // solo cree lo que viene de un agente que conoce.
     if (typeof payload?.type === 'string' && payload.type.startsWith('tiktok_')) {
-      this._emit({ kind: 'tiktok', from: meta?.fromPubkey || pk || null, msg: /** @type {any} */ (payload) })
+      this._emit({ kind: 'tiktok', from: meta?.fromPubkey || pk || null, msg: /** @type {AgentMessage} */ (/** @type {unknown} */ (payload)) })
       return
     }
     const gate = this.gating.accept(pk || fromToken, this.repOfSync)
@@ -505,7 +498,7 @@ export class PeerLink {
         // Solo vale si el monstruo es de quien lo manda, lo tengo, y está pegado a mí. El
         // daño sale del monstruo que tengo, no del mensaje.
         const mob = msg.enemyId ? this.store.get(msg.enemyId) : null
-        if (!pk || !mob || mob.type !== 'enemy' || mob.creator !== pk || !mob.pos || !this.myPos || cheb(mob.pos, { x: Math.round(this.myPos.x), y: Math.round(this.myPos.y) }) > 2) {
+        if (!pk || !mob || mob.type !== 'enemy' || mob.creator !== pk || !mob.pos || !this.myPos || chebyshev(mob.pos, { x: Math.round(this.myPos.x), y: Math.round(this.myPos.y) }) > 2) {
           this._emit({ kind: 'rejected', from: pk || fromToken, reason: 'bad-player-hit', id: msg.enemyId })
           break
         }

@@ -17,7 +17,9 @@ export const INVENTORY_THREAD = 'gridgame.inventory'
 export const GIFT_AUD = 'dotrino-live-gift'
 
 /**
- * @typedef {{ data: any, signature: string, publickey: string, chain: any[] }} GiftReceipt
+ * Lo que firma el agente, y el recibo entero (con la firma y la cadena de selladores).
+ * @typedef {{ v: number, id: string, to: string, streamer?: string, gift: { name: string, count: number, diamonds?: number }, aud?: string, iat?: number }} GiftReceiptData
+ * @typedef {{ data: GiftReceiptData, signature: string, publickey: string, chain: unknown[] }} GiftReceipt
  * @typedef {{ id: string, kind: 'live_gift', name: string, count: number, diamonds: number, streamer: string, from: string, receipt: GiftReceipt, ts: number }} InventoryItem
  * @typedef {{ id: string, recipe: string, power_cap: number, gift: import('./craft.js').GiftMark, ts: number }} Weapon
  */
@@ -25,7 +27,7 @@ export const GIFT_AUD = 'dotrino-live-gift'
 /**
  * ¿Es un recibo de regalo válido PARA MÍ? Devuelve el objeto que da, con `from` = la cuenta que
  * lo firmó (la del streamer).
- * @param {any} receipt
+ * @param {GiftReceipt | null | undefined} receipt  llega de la red: se comprueba campo a campo
  * @param {{ myProfile: string, signer?: string }} o   `signer`: si se sabe, el aparato que lo mandó
  * @returns {Promise<{ ok: true, item: InventoryItem } | { ok: false, reason: string }>}
  */

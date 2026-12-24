@@ -81,7 +81,7 @@ export function planPayment (materials, from, cost) {
 
 /**
  * ¿Me lleva esta casilla a otro sitio? El primer teletransportador con destino.
- * @param {{ type: string, payload?: any }[]} objs  lo que hay en la casilla
+ * @param {{ type: string, payload?: import('./types').Payload }[]} objs  lo que hay en la casilla
  * @returns {import('./types').Pos | null}
  */
 export function teleportTarget (objs) {

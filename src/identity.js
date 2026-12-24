@@ -1,11 +1,10 @@
 // Integración con dotrino-identity.
 //
 // Decisión §11 del plan: reputación = web-of-trust subjetivo. NO añadimos
-// level/XP. Reutilizamos getRatingsForSubject(pk) → { mine, endorsements } y
-// agregamos localmente.
+// level/XP. La puntuación la calcula @dotrino/reputation; aquí solo se guarda un rato.
 //
-// repOf(pk) ∈ [0,1] = media ponderada del rating propio + endorsements, normalizada
-// (rating 0..5 → /5). Si no hay datos → 0.
+// repOf(pk) ∈ [0,1] = `reputationOf` del registro compartido, ponderada por mi confianza.
+// Si el registro no da puntuación, mi propia calificación (`trustOf`). Sin datos → 0.
 
 import { Identity } from '@dotrino/identity'
 import { createVaultReputation } from '@dotrino/reputation'
@@ -69,7 +68,7 @@ export async function sign (data) {
 }
 
 /**
- * Reputación agregada local sobre un peer (subjetiva).
+ * Reputación de un jugador vista por mí (subjetiva).
  * @param {string | null | undefined} pk
  * @returns {Promise<number>}
  */
@@ -85,20 +84,12 @@ export async function repOf (pk) {
   }
   let v = 0
   try {
-    const r = await identity.getRatingsForSubject(pk)
-    v = aggregate(r)
+    const rep = getRep()
+    // `score` null: el registro no contestó o nadie de mi red opina. Queda lo que opino yo.
+    if (rep) v = (await rep.reputationOf(pk)).score ?? (await rep.trustOf(pk)) ?? 0
   } catch (e) {
     console.warn('[identity] repOf failed', e)
   }
-  // Enriquecer con el registro compartido: incluye atestaciones firmadas de la
-  // red (no solo las que recibí por el proxy), ya ponderadas por mi confianza.
-  try {
-    const rep = getRep()
-    if (rep) {
-      const cloud = await rep.reputationOf(pk)
-      if (cloud && cloud.score != null) v = cloud.score
-    }
-  } catch (e) { /* best-effort; queda el agregado local */ }
   repCache.set(pk, { v, exp: now + CACHE_MS })
   return v
 }
@@ -121,26 +112,6 @@ export function repOfSync (pk) {
  */
 export async function warmRep (pks) {
   await Promise.all([...new Set(pks)].map(repOf))
-}
-
-/**
- * @param {{ mine: import('@dotrino/identity').SignedRating | null, endorsements: import('@dotrino/identity').SignedRating[] } | null | undefined} r
- * @returns {number}
- */
-function aggregate (r) {
-  // r = { mine: envOrNull, endorsements: [...] }
-  const samples = []
-  if (r?.mine && typeof r.mine.rating === 'number') samples.push({ rating: r.mine.rating, weight: 2 })
-  if (Array.isArray(r?.endorsements)) {
-    for (const e of r.endorsements) {
-      if (typeof e.rating === 'number') samples.push({ rating: e.rating, weight: 1 })
-    }
-  }
-  if (samples.length === 0) return 0
-  let sw = 0, ss = 0
-  for (const s of samples) { sw += s.weight; ss += s.weight * s.rating }
-  const avg = ss / sw // 0..5
-  return Math.max(0, Math.min(1, avg / 5))
 }
 
 /** @returns {void} */

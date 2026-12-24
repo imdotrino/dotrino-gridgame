@@ -39,7 +39,7 @@ export const messages = {
       head: (/** @type {number} */ n) => (n === 1 ? 'Un jugador no recibe lo tuyo:' : `${n} jugadores no reciben lo tuyo:`),
       'no-encpub': 'su app todavía no publica con qué protegerlo.',
       'encpub-unverified': 'lo que llegó de él no cuadra con su perfil.',
-      'no-encpub-support': 'el servidor por el que pasáis es antiguo.',
+      'no-encpub-support': 'el servidor por el que pasa la partida es antiguo.',
       'no-peer-identity': 'aún no ha dicho quién es.',
       unknown: 'no se pudo proteger el envío.',
     },

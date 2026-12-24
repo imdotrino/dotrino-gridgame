@@ -22,8 +22,9 @@ const FEED_MAX = 40
 const audienceOf = (agent) => 'dotrino-tiktok-live:' + agent
 
 /**
- * @typedef {{ userId: string, uniqueId: string, nickname: string }} LiveUser
- * @typedef {{ kind: string, user: LiveUser, text?: string, gift?: { name: string, count: number, diamonds: number }, likes?: number }} LiveEvent
+ * @typedef {import('../types').LiveEvent} LiveEvent
+ * @typedef {import('../types').AgentMessage} AgentMessage
+ * @typedef {import('../inventory.js').GiftReceipt} GiftReceipt
  * @typedef {{ id: number, ev: LiveEvent, linked: boolean }} FeedItem
  * @typedef {{ agent: string, streamer: string,
  *   phase: 'asking' | 'code' | 'linked' | 'unlinking' | 'unlinked' | 'error', code?: string, uniqueId?: string, removed?: number }} Linking
@@ -33,8 +34,8 @@ const audienceOf = (agent) => 'dotrino-tiktok-live:' + agent
 
 export class TikTokLive {
   /**
-   * @param {{ link: import('./PeerLink.js').PeerLink, identity: any, onChange: (s: LiveState) => void,
-   *   onGift?: (receipt: any, agent: string) => void }} o
+   * @param {{ link: import('./PeerLink.js').PeerLink, identity: import('@dotrino/identity').Identity, onChange: (s: LiveState) => void,
+   *   onGift?: (receipt: GiftReceipt, agent: string) => void }} o
    */
   constructor ({ link, identity, onChange, onGift }) {
     this.link = link
@@ -106,7 +107,7 @@ export class TikTokLive {
     }
   }
 
-  /** @param {string | null} from @param {any} msg */
+  /** @param {string | null} from @param {AgentMessage} msg */
   _fromAgent (from, msg) {
     if (!from) return
     const mine = this.mine && from === this.mine.agent ? this.mine : null

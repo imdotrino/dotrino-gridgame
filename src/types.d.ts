@@ -139,7 +139,39 @@ export type NetEvent =
   | { kind: 'hit', enemyId: string, by: string | undefined, amount: number }
   | { kind: 'enemy_died', id: string, loot_template: string[], pos: Pos }
   | { kind: 'live-agent', pk: string, agent: string, streamer: string }
-  | { kind: 'tiktok', from: string | null, msg: { type: string, [k: string]: unknown } }
+  | { kind: 'tiktok', from: string | null, msg: AgentMessage }
+
+// ---- El agente del directo de TikTok (contrato en dotrino-tiktok-live/src/protocol.js) ----
+
+export interface LiveUser {
+  userId: string
+  uniqueId: string
+  nickname: string
+}
+
+export interface LiveEvent {
+  kind: string
+  user: LiveUser
+  text?: string
+  gift?: { name: string, count: number, diamonds: number }
+  likes?: number
+}
+
+/**
+ * Lo que manda un agente. Llega de la red: aquí va la forma del contrato y TikTokLive
+ * comprueba lo que usa (por eso lo suelto es `unknown`). El recibo lo valida inventory.js.
+ */
+export interface AgentMessage {
+  type: string
+  ev?: LiveEvent
+  receipt?: import('./inventory.js').GiftReceipt
+  profile?: unknown
+  streamer?: unknown
+  connected?: unknown
+  code?: unknown
+  uniqueId?: unknown
+  removed?: unknown
+}
 
 // ---- DSL (dsl/parser.js → dsl/interpreter.js) ----
 
