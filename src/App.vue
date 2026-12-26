@@ -81,7 +81,8 @@ function shortPk (pk) {
 async function ensureProfileProvider () {
   if (_profileProvider) return _profileProvider
   const reputation = getReputation()
-  if (reputation) _profileProvider = createVaultProfileProvider({ identity: getIdentity(), reputation })
+  const identity = getIdentity()
+  if (identity && reputation) _profileProvider = createVaultProfileProvider({ identity, reputation })
   return _profileProvider
 }
 /** @param {string} pk */
